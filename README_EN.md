@@ -28,7 +28,7 @@ Currently based on upstream **1.1.38**.
   (not the game), then install this one and press **Update mod**. Saves stay in place.
 - Exporting a save before each update is a good habit.
 
-Preview versions have a `-` in their name (`1.1.38-en2`). Hold the version line in the manager to switch previews on or off.
+Preview versions have a `-` in their name (`1.1.38-en3`). Hold the version line in the manager to switch previews on or off.
 
 ## Features
 
@@ -50,6 +50,7 @@ Challenge dungeons can only be tried with guests before you clear the chapter th
 - **Switches:** turn off the parts of FFLmod that you don't want, such as the reward rates or the enemy changes.
 
 Press **Apply** when you are done. [Mod packs and switches](docs/MOD_PACKS.md) explains both, and how to make a pack.
+Since 1.1.38-en3 packs can also add [new maps and characters](docs/NEW_MAPS.md).
 
 ## Going back to the original
 

@@ -79,7 +79,7 @@ public class PakTest {
 
         File out = new File(dir, "merged.pak");
         List<PakBuilder.Source> src = Arrays.asList(new PakBuilder.Source(one, stem -> stem.equals("snd0_1") ? new int[] { 100, 900 } : null), new PakBuilder.Source(two, null));
-        check(PakBuilder.build(src, t, 0x5, out) == 7, "count");
+        check(PakBuilder.build(src, t, 0x5, out, null) == 7, "count");
         Map<String, byte[]> m = read(out);
         List<String> sorted = new ArrayList<>(m.keySet()), copy = new ArrayList<>(sorted);
         Collections.sort(copy); check(sorted.equals(copy), "sorted");
@@ -93,7 +93,7 @@ public class PakTest {
         check(l.getInt(0) == 0x7378746d && l.getInt(4) == 1000 && l.getInt(8) == 100 && l.getInt(12) == 900, "loop");
         check(Arrays.equals(m.get("snd0_39"), song), "plain Ogg");
 
-        PakBuilder.build(Collections.<PakBuilder.Source>emptyList(), t, 0xfff, new File(dir, "switches.pak"));
+        PakBuilder.build(Collections.<PakBuilder.Source>emptyList(), t, 0xfff, new File(dir, "switches.pak"), null);
         check(new File(dir, "switches.pak").length() == 28, "switches only");
         System.out.println("PASS: pack checks, merging, image and sound wrapping, switches");
     }

@@ -48,6 +48,29 @@ public final class FileTable {
 
     public Info get(String stem) { return files.get(stem); }
 
+    private static final java.util.regex.Pattern NEW = java.util.regex.Pattern.compile("(fldchr|mc)([0-9]{1,5})_([0-9]{1,3})");
+    /** Walking characters are cut up like this one. */
+    private static final String WALKER = "fldchr1_0";
+
+    /**
+     * Pictures that the game does not have but asks for by number once a map uses them: a new character (fldchr900_0),
+     * or another look of a character or tileset (fldchr1_9, mc12_7), which is cut up like the first one. Otherwise null.
+     */
+    public String newStem(String path) {
+        String n = path.substring(path.lastIndexOf('/') + 1).toLowerCase(java.util.Locale.ROOT);
+        java.util.regex.Matcher m = NEW.matcher(n.endsWith(".png") ? n.substring(0, n.length() - 4) : "");
+        if (!m.matches()) return null;
+        int id = Integer.parseInt(m.group(2)), look = Integer.parseInt(m.group(3));
+        String stem = m.group(1) + id + "_" + look;
+        if (look > 255 || id > 32767 || files.containsKey(stem)) return null;
+        return newInfo(stem) == null ? null : stem;
+    }
+    /** How the game cuts up a picture from newStem */
+    public Info newInfo(String stem) {
+        Info first = files.get(stem.substring(0, stem.indexOf('_')) + "_0");
+        return first != null || stem.startsWith("mc") ? first : files.get(WALKER);
+    }
+
     /** The game's name for a path in a pack ("files/MC0_0.png" to "mc0_0"), or null if the game has no such file. */
     public String stemOf(String path) {
         String n = path.substring(path.lastIndexOf('/') + 1);

@@ -11,6 +11,8 @@ done
 node tools/generate_localization.mjs --check
 python3 -I tools/check_untranslated.py
 mkdir -p out/tests/java
-javac -nowarn --release 17 -encoding UTF-8 -d out/tests/java manager/app/src/main/java/io/github/fflmod/fflmod/core/FileTable.java \
-  manager/app/src/main/java/io/github/fflmod/fflmod/core/PakBuilder.java tests/PakTest.java
+CORE=manager/app/src/main/java/io/github/fflmod/fflmod/core
+javac -nowarn --release 17 -encoding UTF-8 -d out/tests/java $CORE/FileTable.java $CORE/PakBuilder.java $CORE/Content.java \
+  $CORE/Json.java $CORE/Obb.java tests/PakTest.java tests/MapTest.java
 java -cp out/tests/java PakTest out/tests/packs
+java -cp out/tests/java MapTest out/tests/maps

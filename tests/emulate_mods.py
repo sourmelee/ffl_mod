@@ -386,6 +386,67 @@ def main():
 
     def errors(m): return [t for t in m.log if t.startswith('mods:') and 'hooks' not in t and 'file(s)' not in t and 'bytes)' not in t]
 
+    def new_maps(m, stems):
+        """The game's own routines read the maps and dialogue that the manager made (docs/NEW_MAPS.md)."""
+        app, cell, game = m.alloc(0x1000), m.alloc(8), m.alloc(0x90000)
+        m.wr(app, struct.pack('<Q', game))
+        m.wr(m.sym['g_myApplet'], struct.pack('<Q', app))
+        ok, _ = m.call(m.sym['_ZN14MtxFileManager23SetFileInfo_ModeOnePackEPKcbc'], game + 0x173a8, m.put(b'main.obb'), 1, 0x14)
+        assert ok & 1
+        found = []
+        for stem in stems:
+            if not stem.startswith('mpkh'):
+                continue
+            chapter, d, pos = int(stem[4:]), stems[stem], 8
+            m.wr(game + 0x19fe0, struct.pack('<i', chapter))
+            m.call(m.sym['_ZN9GameClass13LoadMapHeaderEv'], game)
+            for k in range(d[7]):                                                       # u16 count, then {u16 map, u32 size}
+                cnt, = struct.unpack_from('>H', d, pos); pos += 2
+                off = 0
+                for _ in range(cnt):
+                    mid, size = struct.unpack_from('>HI', d, pos); pos += 6
+                    if k == d[7] - 1:
+                        r, _ = m.call(m.sym['_ZN9GameClass24ReadBuffPackAndHeaderMapEi'], game, mid)
+                        assert r and m.rd(r, size) == stems['mpk%d_%d' % (chapter, k)][off:off + size], (chapter, mid)
+                        found.append((chapter, mid))
+                    off += size
+            r, _ = m.call(m.sym['_ZN9GameClass24ReadBuffPackAndHeaderMapEi'], game, 10000)   # a map of the game that nobody touched
+            assert r, chapter
+            if 'msg%d' % chapter in stems:
+                assert m.call(m.sym['_ZN9GameClass20ReadStoryMessageDataEv'], game)[0] & 1, 'dialogue of chapter %d' % chapter
+                b, q, texts = stems['msg%d' % chapter], 2, []
+                for _ in range(struct.unpack_from('>H', b)[0] * 12):
+                    ln, = struct.unpack_from('>H', b, q); texts.append(b[q + 2:q + 3 + ln]); q += 3 + ln
+                last = len(texts) // 12 - 1                                             # slot 0 is the first language
+                shown = m.rd(m.u64(m.u64(game + 0x25370) + 8 * last), len(texts[12 * last]))
+                assert shown == texts[12 * last] and len(shown) > 1, (chapter, shown)
+        for stem in stems:
+            if stem.startswith('fldchr') and stem + '.dat' not in recs:
+                assert m.call(slot(m, EXIST), m.fm, m.put(stem.encode() + b'.dat'))[0] & 1, stem
+                ok, dims, _ = texture(m, stem + '.dat')
+                assert ok and dims == [250, 300, 256, 512], (stem, dims)
+        names, k = stems['fflmod_names'], 0
+        while k < len(names):
+            nid, = struct.unpack_from('>H', names, k)
+            e = names.index(b'\0', k + 2)
+            r, _ = m.call(slot(m, '_ZN9GameClass10GetMapNameEi'), game, nid)
+            assert r and m.rd(r, e - k - 1) == names[k + 2:e + 1], nid
+            k = e + 1
+        r, _ = m.call(slot(m, '_ZN9GameClass10GetMapNameEi'), game, 29999)
+        assert m.rd(r, 1) == b'\0', 'a name that is not there'
+        # LoadMap itself is replaced: it says no to every new map, as if the pack were gone.
+        asked = []
+        real = m.sym['_ZN10FieldClass7LoadMapEiiiiib']
+        m.wr(real, struct.pack('<3I', 0x7132003f, 0x1a9fa7e0, 0xd65f03c0))                  # cmp w1, #3200; cset w0, lt; ret
+        m.uc.hook_add(UC_HOOK_CODE, lambda uc, at, size, u: asked.append([uc.reg_read(X[i]) & 0xffffffff for i in (1, 2)]) if at == real else None, begin=real, end=real)
+        go = slot(m, '_ZN10FieldClass7LoadMapEiiiiib')
+        r, _ = m.call(go, game + 0x350d0, 9000, 0, 5, 5, 1, 0)
+        assert r & 1 and asked == [[9000, 0], [1, 0xffffffff]], asked
+        asked.clear()
+        assert m.call(go, game + 0x350d0, 1, 0, 5, 5, 1, 0)[0] & 1 and asked == [[1, 0]], asked
+        assert not errors(m) or all('is gone' in t for t in errors(m)), errors(m)
+        print('7. maps: the game finds %s, reads the dialogue and shows the names; a map that is gone leads to the world map' % found)
+
     # 1. no packs
     m = boot({})
     plain = {n: load(m, n) for n in ('mc0_0.dat', 'msg1.dat', 'mon0_0.dat')}
@@ -454,10 +515,14 @@ def main():
             no, o, size = struct.unpack_from('<III', b, 28 + 12 * i)
             stem = b[28 + 12 * n + no:].split(b'\0', 1)[0].decode()
             assert load(m, stem + '.dat') == b[o:o + size], stem
-            if b[o:o + 2] == b'IN':
+            if b[o:o + 2] == b'IN' and stem + '.dat' in recs:
                 old = texture(boot({}), stem + '.dat')
                 assert texture(m, stem + '.dat') == old, (stem, old)
         print('6. the manager\'s pak: %d files served, textures keep their size and edges' % n)
+        stems = {b[28 + 12 * n + no:].split(b'\0', 1)[0].decode(): b[o:o + size]
+                 for no, o, size in (struct.unpack_from('<III', b, 28 + 12 * i) for i in range(n))}
+        if 'fflmod_names' in stems:
+            new_maps(m, stems)
     print('PASS')
 
 

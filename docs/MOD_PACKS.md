@@ -86,7 +86,7 @@ The manager skips files that break these rules and uses the rest. Limits: 64 MB 
   corrects some story lines; it recognises them by their original text, so a line that you changed stays yours.
 - **Data** is read before FFLmod makes its own changes. Where both change the same value, such as a rebalanced monster, FFLmod's value is used;
   turn off the matching switch to use yours.
-- **Not possible yet:** files with new names, so no additional maps or characters. You can only replace what the game has.
+- **New maps and characters** have their own guide: [NEW_MAPS.md](NEW_MAPS.md).
 
 ## Switches
 
@@ -117,6 +117,7 @@ The manager merges the packs into one file and the game fetches it.
 | Part | Where |
 | --- | --- |
 | Check and merge | `core/PakBuilder.java`, `core/FileTable.java` (plain Java; `tests/PakTest.java`) |
+| New maps | `core/Content.java`, with the game's own files read by `core/Obb.java` (`tests/MapTest.java`, which also takes your `main.obb` and packs) |
 | Library, switches, screen | `Mods.kt`, `Features.kt`, `ModsActivity.kt` |
 | Hand-over | `ModsProvider.kt` in the manager; `src/java/FFLModMods.java` in the game (after a change run `tools/java2smali.sh`) |
 | Loader and switches in the game | `src/mods.h`; `FEATURE(SW_…)` in `src/fflmod.c` |

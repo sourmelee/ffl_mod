@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.OpenableColumns
 import io.github.fflmod.fflmod.core.FileTable
+import io.github.fflmod.fflmod.core.Obb
 import io.github.fflmod.fflmod.core.PakBuilder
 import org.json.JSONArray
 import org.json.JSONObject
@@ -18,20 +19,23 @@ import java.util.zip.ZipFile
 class Pack(
     val id: String, val name: String, val author: String, val version: String, val text: String,
     val images: Int, val sounds: Int, val data: Int, val names: List<String>, val loops: Map<String, IntArray>,
-    var enabled: Boolean,
+    var enabled: Boolean, val maps: Int = 0, val adds: Int = 0,
 ) {
+    /** "chapter:number" of the maps that only this pack has */
+    fun newMaps(): List<String> = names.filter { it.startsWith("map:") }.map { it.removePrefix("map:") }
+
     fun json(): JSONObject = JSONObject()
         .put("id", id).put("name", name).put("author", author).put("version", version).put("text", text)
         .put("images", images).put("sounds", sounds).put("data", data).put("names", JSONArray(names))
         .put("loops", JSONObject().apply { loops.forEach { (k, v) -> put(k, JSONArray(v.toList())) } })
-        .put("enabled", enabled)
+        .put("enabled", enabled).put("maps", maps).put("adds", adds)
 
     companion object {
         fun of(o: JSONObject): Pack {
             val n = o.getJSONArray("names")
             return Pack(o.getString("id"), o.getString("name"), o.getString("author"), o.getString("version"), o.getString("text"),
                 o.getInt("images"), o.getInt("sounds"), o.getInt("data"), List(n.length()) { n.getString(it) },
-                loops(o.optJSONObject("loops")), o.getBoolean("enabled"))
+                loops(o.optJSONObject("loops")), o.getBoolean("enabled"), o.optInt("maps"), o.optInt("adds"))
         }
 
         /** {"snd0_1": [start, end]}, in samples */
@@ -95,6 +99,12 @@ object Mods {
         val old = if (last.substringAfterLast('|') == "${installTime(ctx)}") last.substringBefore('|').toInt() else 0
         return Feature.values().filter { it.touchesSave && (old xor off(ctx)) and it.mask != 0 }
     }
+    private fun newMaps(ctx: Context): Set<String> = packs(ctx).filter { it.enabled }.flatMap { it.newMaps() }.toSet()
+    /** Does the next apply take maps away that the game has now? A save made on one of them has nowhere to go. */
+    fun losesMaps(ctx: Context): Boolean {
+        val last = sp(ctx).getString("applied", "")!!
+        return last.substringAfterLast('|') == "${installTime(ctx)}" && !newMaps(ctx).containsAll(sp(ctx).getStringSet("maps", emptySet())!!)
+    }
 
     // ---- adding a pack ----
 
@@ -131,7 +141,8 @@ object Mods {
         val id = str("id", 60).ifEmpty { name }.lowercase(Locale.ROOT).map { if (it in 'a'..'z' || it in '0'..'9') it else '-' }
             .joinToString("").trim('-').ifEmpty { "pack-" + Integer.toHexString(name.hashCode()) }
         val pack = Pack(id, name, str("author", 80), str("version", 40), str("description", 500), scan.images, scan.sounds, scan.data,
-            scan.files.keys.toList(), Pack.loops(j.optJSONObject("loops")), true)
+            scan.files.keys.toList() + scan.maps.flatMap { it.keys() }, Pack.loops(j.optJSONObject("loops")), true,
+            scan.maps.count { it.isNew }, scan.maps.count { !it.isNew })
         return Candidate(pack, tmp, scan, packs(ctx).any { it.id == id })
     }
 
@@ -166,11 +177,11 @@ object Mods {
     /** Merges everything into one file. The game fetches it from ModsProvider. */
     fun build(ctx: Context): Int {
         val src = packs(ctx).filter { it.enabled }.asReversed().map { p -> PakBuilder.Source(zip(ctx, p.id)) { p.loops[it] } }
-        return PakBuilder.build(src, table(ctx), off(ctx), pak(ctx))
+        return PakBuilder.build(src, table(ctx), off(ctx), pak(ctx)) { Obb.open(Game.apkFiles(ctx.packageManager)) }
     }
 
     fun applyIntent(ctx: Context, backup: Boolean): Intent {
-        sp(ctx).edit().putString("sent", wanted(ctx)).putString("result", "").apply()
+        sp(ctx).edit().putString("sent", wanted(ctx)).putStringSet("sentMaps", newMaps(ctx)).putString("result", "").apply()
         return Intent("fflmod.intent.action.APPLY_MODS").setClassName(Game.PKG, Game.PKG + ".FFLModSaveActivity")
             .setData(Uri.parse("content://$AUTHORITY/pak")).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             .putExtra("fflmod.language", Texts.language())
@@ -181,7 +192,7 @@ object Mods {
     /** Called by the game when it has the file (error null) or could not take it. */
     fun onResult(ctx: Context, error: String?) {
         val e = sp(ctx).edit().putString("result", error ?: "ok")
-        if (error == null) e.putString("applied", sp(ctx).getString("sent", ""))
+        if (error == null) e.putString("applied", sp(ctx).getString("sent", "")).putStringSet("maps", HashSet(sp(ctx).getStringSet("sentMaps", emptySet())!!))
         e.commit()
         pak(ctx).delete()
     }

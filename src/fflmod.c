@@ -45,7 +45,7 @@ static void plog(int prio, const char *fmt, ...) __attribute__((format(printf, 2
 #define PROT_WRITE 2
 
 /* 版。公開に向けて 1.0 の系統にそろえた（1.0-pre1・1.0-pre2 は開発時の v4.07 と同じ中身。1.0-pre3 から本当のワイド表示） */
-#define FFLMOD_VERSION "1.1.38-en2"
+#define FFLMOD_VERSION "1.1.38-en3"
 static int g_curMap = -1;
 static void slow_magic_apply(void);     /* v3.32t: LoadMap で読み込み中のマップ番号 */
 
@@ -3889,6 +3889,8 @@ typedef const char *(*GMapNameFn)(void *game, int id);
 static GMapNameFn g_origGMapName;
 static const char *hook_GMapName(void *game, int id)
 {
+    const char *added = mods_map_name(id);
+    if (added) return added;
     if (id == 338) {
         int m = world_mode(game_inst());
         if (m == 1) id = 303; else if (m == 2) id = 146;
@@ -4426,7 +4428,11 @@ static int hook_LoadMap(void *field, int map, int layer, int x, int y, int dir, 
     g_curMap = map;
     if (field) ((SetFlagFn)(g_base + OFF_SETFLAG))(field, 0, EV_ONCE_FLAG, 0);
     if (map != 1) g_worldTreeId = 0;
-    int r = g_origLoadMap(field, map, layer, x, y, dir, resume);
+    int r = g_origLoadMap(field, map, layer, x, y, dir, resume), other;
+    if (!(r & 1) && (other = mods_other_map(game, map)) >= 0) {     /* the pack with this map was removed */
+        g_curMap = other;
+        r = g_origLoadMap(field, other, -1, 0, 0, 0, 0);            /* -1: the map's own starting place */
+    }
     world_tree_fix(field);
     world_volcano_enter(field, prevCh, prevMap);
     slow_magic_apply();

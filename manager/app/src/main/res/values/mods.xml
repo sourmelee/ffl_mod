@@ -14,6 +14,7 @@
     <string name="mods_remove">Remove</string>
     <string name="mods_remove_ask">Remove “%1$s” from the list?</string>
     <string name="mods_contents">Images: %1$d, sounds: %2$d, other files: %3$d</string>
+    <string name="mods_contents_maps">New maps: %1$d, changes to maps: %2$d</string>
     <string name="mods_covered">Replaced by a pack higher in the list: %1$d</string>
     <string name="mods_nothing">This ZIP has no files that the game can use.</string>
     <string name="mods_problems">Files that cannot be used: %1$d</string>
@@ -28,6 +29,7 @@
     <string name="mods_apply">Apply</string>
     <string name="mods_apply_ask">If the game is open, it will close. Save your progress first.</string>
     <string name="mods_apply_save">These changes affect how your save is used: %1$s. A copy of your save will be kept here first.</string>
+    <string name="mods_apply_maps">This removes maps that a pack added. If you saved on one of them, the game puts you on the world map instead. A copy of your save will be kept here first.</string>
     <string name="mods_applying">Applying mods and features…</string>
     <string name="mods_applied">Applied. You can start the game.</string>
     <string name="mods_no_answer">The game did not answer, so the changes may not be applied. Try again.</string>

@@ -70,7 +70,7 @@ out/localization-test
 clang -std=c11 -Wno-unused-function tests/display_test.c -o out/display-test
 out/display-test
 APKTOOL=/path/to/apktool_2.10.0.jar sh tools/build.sh - out/native
-python3 tools/mkpatch.py out/native/work out/payload 1.1.38-en2
+python3 tools/mkpatch.py out/native/work out/payload 1.1.38-en3
 ```
 
 On the Nova, verify the campfire scene, small-map boundaries, world map/airship,

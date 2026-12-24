@@ -13,6 +13,7 @@
     <string name="mods_remove">削除</string>
     <string name="mods_remove_ask">「%1$s」を一覧から削除しますか？</string>
     <string name="mods_contents">画像 %1$d、音 %2$d、その他 %3$d</string>
+    <string name="mods_contents_maps">新しいマップ %1$d、マップへの追加 %2$d</string>
     <string name="mods_covered">このうち %1$d は、上にあるパックのものが使われます。</string>
     <string name="mods_nothing">このZIPには、ゲームで使えるファイルがありません。</string>
     <string name="mods_problems">使えないファイルが %1$d 個あります：</string>
@@ -27,6 +28,7 @@
     <string name="mods_apply">適用</string>
     <string name="mods_apply_ask">ゲームを開いているときは終了します。先にセーブしてください。</string>
     <string name="mods_apply_save">セーブの使われ方に関わる変更です：%1$s。先に、今のセーブの写しをここに残します。</string>
+    <string name="mods_apply_maps">パックが足したマップがなくなります。そのマップでセーブしていた場合は、世界地図から始まります。先に、今のセーブの写しをここに残します。</string>
     <string name="mods_applying">modと機能を適用しています…</string>
     <string name="mods_applied">適用しました。ゲームを起動できます。</string>
     <string name="mods_no_answer">ゲームから返事がありません。適用されていない可能性があります。もう一度試してください。</string>

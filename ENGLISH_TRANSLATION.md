@@ -1,4 +1,4 @@
-# English integration: 1.1.38-en2
+# English integration: 1.1.38-en3
 
 This fork wires the reviewed translations into the native hooks and Android
 interfaces. It retains Japanese support in the same universal game installation.
@@ -14,8 +14,9 @@ Original game data and the OBB are unchanged. `DISPLAY_4X3.md` describes the
 | Story overrides | 161 |
 | Manager / save dialog strings | 68 / 19 |
 | Hook table | 80 hooks match the retail 1.2.0 `libjniproxy.so` (`tools/verify_offsets.py`) |
-| Device | 1.1.15-en1 was reported working on a device; 1.1.38-en1 and 1.1.38-en2 have not been run on one yet |
+| Device | 1.1.15-en1 was reported working on a device; 1.1.38-en1, 1.1.38-en2 and 1.1.38-en3 have not been run on one yet |
 | Packs and switches | Loader run against the retail library (`tests/emulate_mods.py`); manager and hand-over run on Android 9 and 14 emulators with a stand-in game. The effect of each switch in the running game is not tested yet |
+| New maps | The game's own map loader and event engine run on the example pack, from an unmodified library in an emulator; not seen in the running game yet |
 
 New text uses names from the game's own English tables: World of Light / Darkness /
 Dusk, "rift", "Crystal". The rift menu's third choice and the sealed door in
@@ -37,6 +38,14 @@ Mod packs and feature switches are this fork's own ([docs/MOD_PACKS.md](docs/MOD
 - The texts of the manager's new screen are in `res/values/mods.xml` and `res/values-ja/mods.xml`. They are written by hand; the generator
   does not touch them.
 - `src/smali/FFLModMods.smali` is generated from `src/java/FFLModMods.java` by `tools/java2smali.sh`.
+
+## What 1.1.38-en3 adds
+
+New maps, people, signs, shops and doors in packs ([docs/NEW_MAPS.md](docs/NEW_MAPS.md)). For the next merge:
+
+- `hook_GMapName` asks `mods_map_name` first, and `hook_LoadMap` calls `mods_other_map` when the game says that a map does not exist.
+- Upstream adds events to some maps itself and does so only while their numbers stay below 255. `Content.java` therefore stops at 250.
+  If upstream starts to use map numbers from 3200 to 9899, `FIRST_MAP` and `LAST_MAP` have to change.
 
 ## Merging a new upstream version
 

@@ -110,7 +110,7 @@ class ModsActivity : Activity() {
             val lines = ArrayList<String>()
             if (about.isNotEmpty()) lines += about
             if (p.text.isNotEmpty()) lines += p.text
-            lines += getString(R.string.mods_contents, p.images, p.sounds, p.data)
+            lines += contents(p)
             covered[p.id]?.takeIf { it > 0 }?.let { lines += getString(R.string.mods_covered, it) }
             switch(p.name, lines.joinToString("\n"), p.enabled) { on -> p.enabled = on; Mods.save(this, packs); rebuild() }
             val row = LinearLayout(this)
@@ -183,18 +183,22 @@ class ModsActivity : Activity() {
         }
     }
 
+    private fun contents(p: Pack): String = getString(R.string.mods_contents, p.images, p.sounds, p.data) +
+        if (p.maps + p.adds > 0) "\n" + getString(R.string.mods_contents_maps, p.maps, p.adds) else ""
+
     private fun problem(p: PakBuilder.Problem): String = p.path + ": " + when (p.code) {
         "size" -> getString(R.string.problem_size, p.args[0], p.args[1], p.args[2], p.args[3])
         "type" -> getString(R.string.problem_type)
         "big" -> getString(R.string.problem_big)
         "twice" -> getString(R.string.problem_twice)
+        "map" -> p.text
         else -> getString(R.string.problem_broken)
     }
 
     private fun offer(c: Mods.Candidate) {
         val p = c.pack
         val lines = ArrayList<String>()
-        lines += getString(R.string.mods_contents, p.images, p.sounds, p.data)
+        lines += contents(p)
         if (c.scan.problems.isNotEmpty()) {
             lines += "\n" + getString(R.string.mods_problems, c.scan.problems.size)
             lines += c.scan.problems.take(8).map { "• " + problem(it) }
@@ -227,9 +231,11 @@ class ModsActivity : Activity() {
         val care = Mods.saveChanges(this)
         val msg = StringBuilder(getString(R.string.mods_apply_ask))
         if (care.isNotEmpty()) msg.append("\n\n").append(getString(R.string.mods_apply_save, care.joinToString(", ") { getString(it.title) }))
+        val loses = Mods.losesMaps(this)
+        if (loses) msg.append("\n\n").append(getString(R.string.mods_apply_maps))
         AlertDialog.Builder(this).setMessage(msg).setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(R.string.mods_apply) { _, _ ->
-                work { Mods.build(this); { send(care.isNotEmpty()) } }
+                work { Mods.build(this); { send(care.isNotEmpty() || loses) } }
             }.show()
     }
 

@@ -237,6 +237,49 @@ static void mods_alive(unsigned frame)
 /* Called before any other hook, so that FEATURE() is right from the start. */
 static void mods_init(void) { mods_load(); mods_boot(); }
 
+/* ---- new maps (manager: core/Content.java) ----
+   The maps themselves are files like any other: the chapter's index names one more mpk file. Only two things need
+   help here: their names, and saves that were made on a map whose pack is gone. */
+#define MODS_NEW_MAP  3200              /* no chapter of the game has a map from here on, but for 7777 and 9900 up */
+#define MODS_NAME_ID  20000             /* GetMapName number of a new map: this + map */
+static char g_mapNames[32768];          /* {u16 number, big endian; UTF-8 text; 0} ... */
+static int g_mapNamesLen;
+static void mods_read_names(void)
+{
+    const ModEntry *e = mod_find("fflmod_names");
+    g_mapNamesLen = e && e->size <= sizeof(g_mapNames) && mod_read(e, g_mapNames) && !g_mapNames[e->size - 1] ? (int)e->size : 0;
+}
+static const char *mods_map_name(int id)
+{
+    if (id < MODS_NAME_ID) return 0;
+    for (int i = 0; i + 2 < g_mapNamesLen; ) {
+        int n = (u8)g_mapNames[i] << 8 | (u8)g_mapNames[i + 1];
+        if (n == id) return g_mapNames + i + 2;
+        for (i += 2; g_mapNames[i]; ) i++;
+        i++;
+    }
+    return 0;
+}
+/* LoadMap found no such map. Where to go instead: the chapter's world map (1), or its first map. -1: this is not ours. */
+static int mods_other_map(void *game, int map)
+{
+    if (!game || map < MODS_NEW_MAP) return -1;
+    int packs = RD(int, game, 0x7bff4), other = -1;
+    if (!RDP(game, 0x7bff8) || !RDP(game, 0x7c000)) return -1;
+    for (int k = 0; k < packs; k++) {
+        int n = RD(int, RDP(game, 0x7bff8), 4 * k);
+        u8 *list = RDP(RDP(game, 0x7c000), 8 * k);
+        for (int i = 0; list && i < n; i++) {
+            u8 *info = RDP(list, 8 * i);            /* {file, map, size, offset} */
+            int id = info ? RD(int, info, 4) : -1;
+            if (id == map) return -1;               /* it is there, so something else went wrong */
+            if (id == 1 || (id > 0 && other < 0)) other = id;
+        }
+    }
+    LOGE("mods: map %d is gone, going to map %d", map, other);
+    return other;
+}
+
 static void mods_install(void *h)
 {
     if (!g_modCount) return;
@@ -256,5 +299,6 @@ static void mods_install(void *h)
     int b = english_import(h, "_ZN14MtxFileManager19OpenFileForResourceEPKcbi", (uintptr_t)hook_OpenRes, (void **)&g_origOpenRes);
     int c = english_import(h, "_ZN14MtxFileManager11IsFileExistEPKc", (uintptr_t)hook_FileExist, (void **)&g_origFileExist);
     int d = english_import(h, "_ZN10MtxTexture24LoadTextureFromICPBufferER9bytearray", (uintptr_t)hook_TexBuf, (void **)&g_origTexBuf);
+    mods_read_names();
     LOGI("mods: hooks file %d sound %d exist %d texture %d", a, b, c, d);
 }

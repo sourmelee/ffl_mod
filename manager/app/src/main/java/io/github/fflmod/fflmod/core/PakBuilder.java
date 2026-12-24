@@ -27,11 +27,12 @@ public final class PakBuilder {
 
     /** What is wrong with one file of a pack */
     public static final class Problem {
-        /** "size" (args: wanted W, H, or drawn W, H), "type", "big", "twice", "broken" */
-        public final String code, path;
+        /** "size" (args: wanted W, H, or drawn W, H), "type", "big", "twice", "broken", "map" (text says what is wrong) */
+        public final String code, path, text;
         public final int[] args;
-        Problem(String code, String path, int... args) { this.code = code; this.path = path; this.args = args; }
-        @Override public String toString() { return code + " " + path + java.util.Arrays.toString(args); }
+        Problem(String code, String path, int... args) { this.code = code; this.path = path; this.args = args; text = ""; }
+        private Problem(String path, IOException x) { code = "map"; this.path = path; text = String.valueOf(x.getMessage()); args = new int[0]; }
+        @Override public String toString() { return code + " " + path + java.util.Arrays.toString(args) + text; }
     }
 
     /** The result of checking a pack */
@@ -42,12 +43,17 @@ public final class PakBuilder {
         public final List<String> unknown = new ArrayList<>();
         public final List<Problem> problems = new ArrayList<>();
         public int images, sounds, data;
+        /** those of "files" that the game does not have itself */
+        public final java.util.Set<String> added = new java.util.HashSet<>();
+        /** new maps and additions to maps */
+        public final List<Content.MapDef> maps = new ArrayList<>();
         /** path of pack.json, or null */
         public String json;
     }
 
     public static Scan scan(File zip, FileTable table) throws IOException {
         Scan s = new Scan();
+        TreeMap<String, ZipEntry> texts = new TreeMap<>();
         long total = 0;
         try (ZipFile z = new ZipFile(zip)) {
             for (Enumeration<? extends ZipEntry> en = z.entries(); en.hasMoreElements(); ) {
@@ -59,20 +65,65 @@ public final class PakBuilder {
                     if (s.json == null || path.length() < s.json.length()) s.json = path;
                     continue;
                 }
+                String low = base.toLowerCase(java.util.Locale.ROOT);
+                if (low.endsWith(".json") || low.endsWith(".tmj")) { texts.put(path, e); continue; }
+                if (low.endsWith(".tsx") || low.endsWith(".tsj")) { s.unknown.add(path); continue; }   // Tiled's notes about a tileset
                 String stem = table.stemOf(path);
+                boolean added = stem == null && (stem = table.newStem(path)) != null;
                 if (stem == null) { s.unknown.add(path); continue; }
                 long size = e.getSize();
                 total += Math.max(size, 0);
                 if (size < 0 || size > MAX_FILE || total > MAX_TOTAL) { s.problems.add(new Problem("big", path)); continue; }
                 if (s.files.containsKey(stem)) { s.problems.add(new Problem("twice", path)); continue; }
-                FileTable.Info info = table.get(stem);
+                FileTable.Info info = added ? table.newInfo(stem) : table.get(stem);
                 Problem p = check(path, head(z, e), info, size);
                 if (p != null) { s.problems.add(p); continue; }
                 s.files.put(stem, path);
+                if (added) s.added.add(stem);
                 if (info.image()) s.images++; else if (info.sound()) s.sounds++; else s.data++;
             }
+            maps(z, texts, s);
         }
         return s;
+    }
+
+    /** Reads the map descriptions of a pack. A Tiled map is used only when a description names it. */
+    private static void maps(ZipFile z, TreeMap<String, ZipEntry> texts, Scan s) throws IOException {
+        java.util.Set<String> used = new java.util.HashSet<>();
+        java.util.Set<String> numbers = new java.util.HashSet<>();
+        for (Map.Entry<String, ZipEntry> t : texts.entrySet()) {
+            String path = t.getKey();
+            if (path.toLowerCase(java.util.Locale.ROOT).endsWith(".tmj")) continue;
+            try {
+                Object j;
+                try { j = Json.parse(text(z, t.getValue())); }
+                catch (IOException x) { throw new IOException(path.substring(path.lastIndexOf('/') + 1) + ": " + x.getMessage()); }
+                if (!Content.isMap(j)) continue;
+                used.add(path);
+                List<?> several = j instanceof List ? (List<?>) j : java.util.Collections.singletonList(j);
+                List<Content.MapDef> found = new ArrayList<>();
+                for (Object one : several) {
+                    Content.MapDef d = Content.read(several.size() > 1 ? path + " (" + (found.size() + 1) + ")" : path, one);
+                    found.add(d);
+                    if (!d.isNew()) continue;
+                    String file = path.substring(0, path.lastIndexOf('/') + 1) + d.tiles;
+                    ZipEntry e = texts.get(file);
+                    if (e == null) throw new IOException("the Tiled map " + d.tiles + " is not next to it (.tmj)");
+                    used.add(file);
+                    try { d.grid = Content.tiled(file, Json.parse(text(z, e))); }
+                    catch (IOException x) { throw new IOException(x.getMessage().startsWith("line ") ? d.tiles + ": " + x.getMessage() : x.getMessage()); }
+                    for (String k : d.keys()) if (!numbers.add(k)) throw new IOException("the pack has map " + d.map + " twice");
+                }
+                s.maps.addAll(found);
+            } catch (IOException x) { s.problems.add(new Problem(path, x)); }
+        }
+        for (String p : texts.keySet()) if (!used.contains(p)) s.unknown.add(p);
+    }
+    private static String text(ZipFile z, ZipEntry e) throws IOException {
+        if (e.getSize() < 0 || e.getSize() > 8 << 20) throw new IOException("too large");
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        copy(z, e.getName(), o);
+        return o.toString("UTF-8");
     }
 
     private static byte[] head(ZipFile z, ZipEntry e) throws IOException {
@@ -125,17 +176,30 @@ public final class PakBuilder {
 
     private static final class Pick {
         Source src; String path; FileTable.Info info; long size; byte[] before = {}, after = {};
+        /** made by Content, instead of a file in a zip */
+        byte[] made;
     }
 
+    /** Opens the game's files, for packs with maps */
+    public interface Game { Obb open() throws IOException; }
+
     /** Writes the pak. Returns the number of files in it. switchOff: bits of the features that are off. */
-    public static int build(List<Source> packs, FileTable table, int switchOff, File out) throws IOException {
+    public static int build(List<Source> packs, FileTable table, int switchOff, File out, Game game) throws IOException {
         TreeMap<String, Pick> picks = new TreeMap<>();              // String order = strcmp order for these ASCII names
-        for (Source src : packs)
-            for (Map.Entry<String, String> f : scan(src.zip, table).files.entrySet()) {
+        List<Content.MapDef> maps = new ArrayList<>();
+        java.util.Set<String> added = new java.util.HashSet<>();
+        for (Source src : packs) {
+            Scan s = scan(src.zip, table);
+            for (Map.Entry<String, String> f : s.files.entrySet()) {
                 Pick p = new Pick();
-                p.src = src; p.path = f.getValue(); p.info = table.get(f.getKey());
+                boolean isNew = s.added.contains(f.getKey());
+                p.src = src; p.path = f.getValue(); p.info = isNew ? table.newInfo(f.getKey()) : table.get(f.getKey());
                 picks.put(f.getKey(), p);
+                if (isNew) added.add(f.getKey());
             }
+            maps.addAll(s.maps);
+        }
+        if (!maps.isEmpty()) addMaps(maps, picks, table, added, game);
         ByteArrayOutputStream names = new ByteArrayOutputStream(), index = new ByteArrayOutputStream();
         int nameBytes = 0;
         for (String n : picks.keySet()) nameBytes += n.length() + 1;
@@ -144,9 +208,12 @@ public final class PakBuilder {
         try {
             for (Map.Entry<String, Pick> e : picks.entrySet()) {
                 Pick p = e.getValue();
-                ZipFile z = open.get(p.src.zip);
-                if (z == null) open.put(p.src.zip, z = new ZipFile(p.src.zip));
-                wrap(z, e.getKey(), p);
+                if (p.made != null) p.size = p.made.length;
+                else {
+                    ZipFile z = open.get(p.src.zip);
+                    if (z == null) open.put(p.src.zip, z = new ZipFile(p.src.zip));
+                    wrap(z, e.getKey(), p);
+                }
                 if (at + p.size > MAX_TOTAL + (64 << 20)) throw new IOException("the packs are too large together");
                 le32(index, names.size()); le32(index, (int) at); le32(index, (int) p.size);
                 names.write(e.getKey().getBytes("US-ASCII")); names.write(0);
@@ -161,6 +228,7 @@ public final class PakBuilder {
                 head.write("FFLP".getBytes("US-ASCII")); le32(head, 1); mid.writeTo(head); le32(head, sum);
                 head.writeTo(o); index.writeTo(o); names.writeTo(o);
                 for (Pick p : picks.values()) {
+                    if (p.made != null) { o.write(p.made); continue; }
                     o.write(p.before);
                     long n = copy(open.get(p.src.zip), p.path, o);
                     o.write(p.after);
@@ -174,6 +242,32 @@ public final class PakBuilder {
         }
         if (out.length() != at) throw new IOException("pak is " + out.length() + " bytes, not " + at);
         return picks.size();
+    }
+
+    private static void addMaps(List<Content.MapDef> maps, final TreeMap<String, Pick> picks, FileTable table, java.util.Set<String> added, Game game) throws IOException {
+        try (final Obb obb = game.open()) {
+            final java.util.HashMap<String, byte[]> seen = new java.util.HashMap<>();
+            TreeMap<String, byte[]> made = Content.build(maps, new Content.Original() {
+                @Override public byte[] get(String stem) throws IOException {
+                    byte[] b = seen.get(stem);
+                    if (b != null) return b;
+                    Pick p = picks.get(stem);                                   // a pack may bring its own version of the file
+                    if (p == null) b = obb.get(stem);
+                    else try (ZipFile z = new ZipFile(p.src.zip)) {
+                        ByteArrayOutputStream o = new ByteArrayOutputStream();
+                        copy(z, p.path, o);
+                        b = o.toByteArray();
+                    }
+                    seen.put(stem, b);
+                    return b;
+                }
+            }, table, added);
+            for (Map.Entry<String, byte[]> m : made.entrySet()) {
+                Pick p = new Pick();
+                p.made = m.getValue();
+                picks.put(m.getKey(), p);
+            }
+        }
     }
 
     /** Puts a PNG or Ogg into the form that the game expects under this name. */

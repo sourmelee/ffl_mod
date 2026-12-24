@@ -1,0 +1,38 @@
+[
+  { "map": 500, "chapter": 0, "people": [
+      { "at": [32, 31], "sprite": 1500, "says": "I found a secret cellar!", "takes": { "ask": "Do you want to see it?", "to": 4200, "spot": [7, 9], "facing": "up" } } ] },
+  { "map": 4200, "chapter": 0, "doors": [ { "at": [7, 10], "to": 500, "spot": [33, 32] } ] },
+  { "map": 300, "chapter": 1, "people": [
+      { "at": [15, 26], "sprite": 1500, "says": "I found a secret cellar!", "takes": { "ask": "Do you want to see it?", "to": 4200, "spot": [7, 9], "facing": "up" } } ] },
+  { "map": 4200, "chapter": 1, "doors": [ { "at": [7, 10], "to": 300, "spot": [16, 27] } ] },
+  { "map": 300, "chapter": 2, "people": [
+      { "at": [15, 26], "sprite": 1500, "says": "I found a secret cellar!", "takes": { "ask": "Do you want to see it?", "to": 4200, "spot": [7, 9], "facing": "up" } } ] },
+  { "map": 4200, "chapter": 2, "doors": [ { "at": [7, 10], "to": 300, "spot": [16, 27] } ] },
+  { "map": 800, "chapter": 3, "people": [
+      { "at": [27, 44], "sprite": 1500, "says": "I found a secret cellar!", "takes": { "ask": "Do you want to see it?", "to": 4200, "spot": [7, 9], "facing": "up" } } ] },
+  { "map": 4200, "chapter": 3, "doors": [ { "at": [7, 10], "to": 800, "spot": [28, 44] } ] },
+  { "map": 200, "chapter": 4, "people": [
+      { "at": [37, 36], "sprite": 1500, "says": "I found a secret cellar!", "takes": { "ask": "Do you want to see it?", "to": 4200, "spot": [7, 9], "facing": "up" } } ] },
+  { "map": 4200, "chapter": 4, "doors": [ { "at": [7, 10], "to": 200, "spot": [38, 37] } ] },
+  { "map": 100, "chapter": 5, "people": [
+      { "at": [21, 31], "sprite": 1500, "says": "I found a secret cellar!", "takes": { "ask": "Do you want to see it?", "to": 4200, "spot": [7, 9], "facing": "up" } } ] },
+  { "map": 4200, "chapter": 5, "doors": [ { "at": [7, 10], "to": 100, "spot": [20, 32] } ] },
+  { "map": 800, "chapter": 6, "people": [
+      { "at": [22, 50], "sprite": 1500, "says": "I found a secret cellar!", "takes": { "ask": "Do you want to see it?", "to": 4200, "spot": [7, 9], "facing": "up" } } ] },
+  { "map": 4200, "chapter": 6, "doors": [ { "at": [7, 10], "to": 800, "spot": [21, 51] } ] },
+  { "map": 300, "chapter": 7, "people": [
+      { "at": [33, 49], "sprite": 1500, "says": "I found a secret cellar!", "takes": { "ask": "Do you want to see it?", "to": 4200, "spot": [7, 9], "facing": "up" } } ] },
+  { "map": 4200, "chapter": 7, "doors": [ { "at": [7, 10], "to": 300, "spot": [33, 50] } ] },
+  { "map": 600, "chapter": 8, "people": [
+      { "at": [35, 34], "sprite": 1500, "says": "I found a secret cellar!", "takes": { "ask": "Do you want to see it?", "to": 4200, "spot": [7, 9], "facing": "up" } } ] },
+  { "map": 4200, "chapter": 8, "doors": [ { "at": [7, 10], "to": 600, "spot": [35, 33] } ] },
+  { "map": 300, "chapter": 9, "people": [
+      { "at": [27, 35], "sprite": 1500, "says": "I found a secret cellar!", "takes": { "ask": "Do you want to see it?", "to": 4200, "spot": [7, 9], "facing": "up" } } ] },
+  { "map": 4200, "chapter": 9, "doors": [ { "at": [7, 10], "to": 300, "spot": [28, 36] } ] },
+  { "map": 500, "chapter": 10, "people": [
+      { "at": [29, 37], "sprite": 1500, "says": "I found a secret cellar!", "takes": { "ask": "Do you want to see it?", "to": 4200, "spot": [7, 9], "facing": "up" } } ] },
+  { "map": 4200, "chapter": 10, "doors": [ { "at": [7, 10], "to": 500, "spot": [28, 38] } ] },
+  { "map": 503, "chapter": 11, "people": [
+      { "at": [16, 21], "sprite": 1500, "says": "I found a secret cellar!", "takes": { "ask": "Do you want to see it?", "to": 4200, "spot": [7, 9], "facing": "up" } } ] },
+  { "map": 4200, "chapter": 11, "doors": [ { "at": [7, 10], "to": 503, "spot": [15, 20] } ] }
+]
