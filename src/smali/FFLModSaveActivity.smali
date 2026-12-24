@@ -4,6 +4,7 @@
 
 # セーブデータの書き出し・取り込み（v4.06）。管理アプリや adb から次のアクションで呼ぶ。
 #   fflmod.intent.action.EXPORT_SAVE  内部の files/save.bin を、Android の保存画面で選んだ場所へ写す
+#   fflmod.intent.action.APPLY_MODS   管理アプリが作った mod 一式を受け取る（FFLModMods）
 #   fflmod.intent.action.IMPORT_SAVE  選んだファイル（save.bin そのもの、または Google データ エクスポートの zip）を
 #                                     外部の files/save_import.bin に置き、プロセスを終える。次の起動で FFLMod が取り込む
 # 透明な画面で、文言はダイアログと通知（トースト）だけ。ゲームと同じアプリの中で動くので save.bin を直接読める。
@@ -267,6 +268,19 @@
     return-void
 
     :unknown
+    const-string v1, "fflmod.intent.action.APPLY_MODS"
+
+    invoke-virtual {v1, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+
+    move-result v1
+
+    if-eqz v1, :no_action
+
+    invoke-static {p0}, Lcom/square_enix/android_googleplay/ffl_gp/FFLModMods;->start(Landroid/app/Activity;)V
+
+    return-void
+
+    :no_action
     invoke-virtual {p0}, Lcom/square_enix/android_googleplay/ffl_gp/FFLModSaveActivity;->finish()V
 
     return-void

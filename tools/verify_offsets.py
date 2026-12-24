@@ -47,7 +47,7 @@ def main():
     src = sys.argv[2] if len(sys.argv) > 2 else 'src/fflmod.c'
     root = src.rsplit('/', 1)[0] if '/' in src else '.'
     text = open(src, encoding='utf-8').read()
-    extra = ''.join(open(root + '/' + n, encoding='utf-8').read() for n in ('localization.h', 'display_runtime.h'))
+    extra = ''.join(open(root + '/' + n, encoding='utf-8').read() for n in ('localization.h', 'display_runtime.h', 'mods.h'))
     val = {k: int(v, 16) for k, v in re.findall(r'^#define\s+(OFF_\w+)\s+(0x[0-9a-fA-F]+)UL', text + extra, re.M)}
     bad, slots, n = [], {}, 0
     for got, func, name in re.findall(r'\{ (OFF_\w+_GOT),\s*(OFF_\w+_FUNC),.*?"([^"]+)"', text):

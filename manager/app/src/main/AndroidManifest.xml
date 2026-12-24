@@ -26,6 +26,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".ModsActivity" android:exported="false" />
+        <!-- The modded game fetches the merged mod file here (ModsProvider lets only the game in) -->
+        <provider
+            android:name=".ModsProvider"
+            android:authorities="io.github.fflmod.fflmod.mods"
+            android:exported="true"
+            android:grantUriPermissions="true" />
         <receiver
             android:name=".InstallReceiver"
             android:exported="false" />

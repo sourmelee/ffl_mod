@@ -6,3 +6,4 @@ int close(int a){return 0;}
 int mkdir(const char*a,unsigned c){return 0;}
 int rename(const char*a,const char*b){return 0;}
 int vsnprintf(char*a,unsigned long b,const char*c,__builtin_va_list d){return 0;}
+long lseek(int a,long b,int c){return 0;}

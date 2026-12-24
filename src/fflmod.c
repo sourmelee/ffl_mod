@@ -31,6 +31,7 @@ extern long read(int fd, void *buf, size_t n);
 extern long write(int fd, const void *buf, size_t n);
 extern int close(int fd);
 extern int mkdir(const char *path, unsigned mode);
+extern long lseek(int fd, long off, int whence);
 extern int rename(const char *from, const char *to);
 
 extern int vsnprintf(char *buf, size_t n, const char *fmt, __builtin_va_list ap);
@@ -346,6 +347,9 @@ static FillRectFn p_FillRect;
 #define RD(T, p, off) (*(volatile T *)((uintptr_t)(p) + (off)))
 #define RDP(p, off) ((void *)RD(uintptr_t, p, off))
 #include "localization.h"
+#define PKG "com.square_enix.android_googleplay.ffl_gp"
+#define EXT_DIR "/storage/emulated/0/Android/data/" PKG "/files/"
+#include "mods.h"
 
 static int remap_for_caller(int bits, uintptr_t ra)
 {
@@ -931,7 +935,7 @@ static void cursor_tick(void)
     if (fromSelect) g_jobId = 0;   /* v3.20: メンバー選択から入り直した：ジョブ画面は左上から */
 
     /* v3.23: 経験値をそろえる指示ファイル（フィールドを歩ける間だけ、1秒に1回） */
-    if (s_scrKey == 0x3b7aac && !g_btl && g_frame % 30 == 0) { local_field_poll(); summon_sync(); }
+    if (s_scrKey == 0x3b7aac && !g_btl && g_frame % 30 == 0) { local_field_poll(); if (FEATURE(SW_SUMMONS)) summon_sync(); }
 
     if (!g_cursorMode) {
         /* 位置は消さずに覚えておく（一瞬カーソルが無効になっても戻れるように） */
@@ -1533,7 +1537,7 @@ static void *game_inst(void)
 /* 2ページ目を持てるメンバーか（ジョブを変えられる光／闇の戦士） */
 static int page_member(const u8 *m)
 {
-    return m && (m[MS_CANJOB] & 1) && (m[MS_SIDE] == 1 || m[MS_SIDE] == 2);
+    return FEATURE(SW_JOBS) && m && (m[MS_CANJOB] & 1) && (m[MS_SIDE] == 1 || m[MS_SIDE] == 2);
 }
 
 static int job_side(void *game, int job)
@@ -1621,7 +1625,7 @@ static void hook_RW(void *mc, int a, int b)
         if (w && RD(int, w, 0x40) == 1) {
             int id = RD(int, w, 0x44);
             if (id == 0x18d || id == 0x18e) g_boostPage = 0;
-            else if (id == 0x18f) g_boostPage = 1;
+            else if (id == 0x18f) g_boostPage = FEATURE(SW_REWARDS);
         }
     }
     g_origRW(mc, a, b);
@@ -1980,7 +1984,7 @@ static int world_in_final(void *game)
 }
 static int world_mode(void *game)
 {
-    if (!world_in_final(game)) return 0;
+    if (!FEATURE(SW_WORLDS) || !world_in_final(game)) return 0;
     u8 *m = member_at(game, WORLD_MEMBER) + MS_MAGIC;
     return bit_get(m, WORLD_BIT_L) ? 1 : bit_get(m, WORLD_BIT_D) ? 2 : 0;
 }
@@ -2203,7 +2207,7 @@ static void guest_tick(void)
     if (chap != lastChap || tog != lastTogether) {   /* 章や8人そろいが変わったときだけ1行 */
         lastChap = chap; lastTogether = tog;
     }
-    int on = done || ((chap == 11 || chap == 12 || chap == 14 || chap == 15) && tog);
+    int on = FEATURE(SW_GUESTS) && (done || ((chap == 11 || chap == 12 || chap == 14 || chap == 15) && tog));
 
     /* プロトメモリーズ: 強化後は＋59、それまでは元の＋39 */
     u8 *ptbl = (u8 *)RDP(game, G_PASSIVE_TBL);
@@ -2217,7 +2221,7 @@ static void guest_tick(void)
     }
     guest_jobs(game, on);
     g_guestOn = on;
-    for (unsigned k = 0; k < sizeof(k_eqUnlockAlways) / sizeof(k_eqUnlockAlways[0]); k++) {
+    for (unsigned k = 0; FEATURE(SW_GUESTS) && k < sizeof(k_eqUnlockAlways) / sizeof(k_eqUnlockAlways[0]); k++) {
         volatile unsigned *lk = (volatile unsigned *)(member_at(game, k_eqUnlockAlways[k].member) + MS_EQLOCK);
         if (*lk & k_eqUnlockAlways[k].clear) {
             LOGI("guest: member %d equip lock %x -> %x", k_eqUnlockAlways[k].member, *lk, *lk & ~(unsigned)k_eqUnlockAlways[k].clear);
@@ -2228,7 +2232,7 @@ static void guest_tick(void)
        覚えないので、元の側の誰かが覚えていたら反対の側の4人にも覚えさせる（コマンドが無ければ使えない）。
        闇の4人から光へ：必中 147、ケアルワルツ 127、剣の舞 136、かとん 67、すいとん 68、らいじん 69、エンダーク 250。
        光の4人から闇へ：チャージ 220、バライト 240。ホーリー・メテオは 1.1.10 の形のまま */
-    {
+    if (FEATURE(SW_JOBS)) {
         static const u8 fromDark[] = { 147, 127, 136, 67, 68, 69, 250 }, fromLight[] = { 220, 240 };
         for (int side = 0; side < 2; side++) {
             const u8 *t = side ? fromLight : fromDark;
@@ -2642,7 +2646,7 @@ static int g_nLvUp;
 static int hook_LevelUp(void *game, int slot)
 {
     int r = g_origLevelUp(game, slot);
-    if ((r & 1) && slot >= 0 && slot <= 7) {
+    if ((r & 1) && slot >= 0 && slot <= 7 && FEATURE(SW_REWARDS)) {
         uintptr_t G = (uintptr_t)game;
         int sel = RD(int, G, 0x21424);
         int id = RD(int, G, 0x21428 + sel * 32 + slot * 4);
@@ -2706,7 +2710,7 @@ static void boost_save(void)
 static void reward_rate_tick(void)
 {
     u8 *gm = (u8 *)game_inst();
-    if (!gm) return;
+    if (!gm || !FEATURE(SW_REWARDS)) return;               /* the game loads 100% by itself */
     if (!g_boostLoaded) boost_load();
     const int want[3] = { k_boostRate[g_boost[0]], k_boostRate[g_boost[1]], k_boostRate[g_boost[2]] };
     for (int k = 0; k < 3; k++) {
@@ -2808,7 +2812,7 @@ static void hook_SetAct(void *field, int *chara, int a, int b, int c, int d, int
     g_origSetAct(field, chara, a, b, c, d, e, f, g, h);
     if (!chara) return;
     if (chara == g_dashChara) g_dashOrig = 0;      /* 新しい1歩：前の1歩の戻し待ちは要らない */
-    if (chara != g_ctrlChara || !((g_cur & K_BACK) || g_dashOn)) return;
+    if (chara != g_ctrlChara || !FEATURE(SW_DASH) || !((g_cur & K_BACK) || g_dashOn)) return;
     int type = RD(int, chara, 0x78);
     if (type < 0 || type > 8 || !((1 << type) & 0x194)) return;   /* 歩く動作だけ */
     int fr = RD(int, chara, 0x68);
@@ -3288,6 +3292,7 @@ static unsigned char g_riftLines[sizeof(k_riftLines)];
 /* g_spLines＝足すイベントの台本（長さつきの行の並び）。無ければ 0 行 */
 static void world_rift_prepare(unsigned char *blob)
 {
+    if (!FEATURE(SW_WORLDS)) return;
     void *game = game_inst();
     if (g_spBlob || !game || RD(int, game, G_CHAPTER) != 11) return;
     if (g_curMap != 501) return;
@@ -3511,6 +3516,7 @@ static void world_map1_tiles(unsigned char *d)
     int W = (d[4] << 8) | d[5], H = (d[6] << 8) | d[7], nl = d[0x15];
     if (W != 255 || H != 250 || nl < 1 || nl > 8 || !d[0x16]) return;
     unsigned char *ids = d + 0x16 + nl * 7;
+    if (!FEATURE(SW_WORLDS)) return;        /* world_redirect still leads out of a restored town, for a save made inside one */
     world_tile(ids, W, 75, 109, 0x30, 0xaf);            /* グルグ火山の入り口（暗黒騎士編の世界地図と同じ絵） */
     world_tile(ids, W, 75, 110, 0x37, 0xbf);
     if (!world_mode(game)) return;
@@ -3562,6 +3568,7 @@ static void world_place_prepare(unsigned char *blob)
 /* 世界地図に足すイベント：グルグ火山の入り口と、天空樹の絵（レンジャー編の世界地図にある2つと同じ見出し） */
 static void world_map1_prepare(unsigned char *blob)
 {
+    if (!FEATURE(SW_WORLDS)) return;
     void *game = game_inst();
     if (!game || RD(int, game, G_CHAPTER) != 11 || g_curMap != 1) return;
     static const unsigned char k_stepHdr[0x3f] = { 0, 0, 75, 110, 1, 1, 0, 1, 6, [0x2f] = 3 };
@@ -4053,7 +4060,7 @@ static void hook_LoadEv(void *field, unsigned char *data, int off, void *hdrs, v
         charm_fix(h, cnt);
         if (cnt) knight_tint(h, cnt);
         if (cnt == 14 && be16(h) == 11 && g_curMap == 1113) ninja_gate(h, cnt);
-        if (be16(h + 0x2b) == 12 && h[7] == 1 && h[8] == 0) {
+        if (FEATURE(SW_CHALLENGE) && be16(h + 0x2b) == 12 && h[7] == 1 && h[8] == 0) {
             if (first && dungeon_dest(dest) && first[1] == 0x3d && first[4] == 1 && be16(first + 7) == 5) {
                 h[6] = 1; h[7] = 0; h[8] = 1;                 /* 人として出し、話しかけで起動 */
                 moogle_face(h);
@@ -4126,19 +4133,19 @@ static void hook_LoadEv(void *field, unsigned char *data, int off, void *hdrs, v
             keep_switches(h, cnt);
         }
         if (cnt) {
-            if (ore_gen_fix(h, cnt) < 0) LOGE("ore: map %d event %d differs, not patched", g_curMap, h[1]);
+            if (FEATURE(SW_CHALLENGE) && ore_gen_fix(h, cnt) < 0) LOGE("ore: map %d event %d differs, not patched", g_curMap, h[1]);
             local_event_patch(h, cnt);
         }
         if (cnt) {
-            if (dk_lottery(h, cnt) < 0) LOGE("dkchest: map 2000 event 6 differs, not patched");
+            if (FEATURE(SW_CHALLENGE) && dk_lottery(h, cnt) < 0) LOGE("dkchest: map 2000 event 6 differs, not patched");
         }
         if (cnt) {
-            forest_lottery(h, cnt);
-            patch_lottery(h, cnt);
-            if (challenger_three(h, cnt) < 0) LOGE("challenger: map 200 event %d differs", h[1]);
+            if (FEATURE(SW_SHOPS)) forest_lottery(h, cnt);
+            if (FEATURE(SW_CHALLENGE)) patch_lottery(h, cnt);
+            if (FEATURE(SW_CHALLENGE) && challenger_three(h, cnt) < 0) LOGE("challenger: map 200 event %d differs", h[1]);
         }
         /* 暁の章のボスの宝箱 */
-        if (cnt == DAWN_CHEST_ORIG_LINES && h[1] == 2 && be16(h + 0x2b) == 7 && nrep < 6
+        if (FEATURE(SW_CHALLENGE) && cnt == DAWN_CHEST_ORIG_LINES && h[1] == 2 && be16(h + 0x2b) == 7 && nrep < 6
             && bytes_eq(first, dawn_chest_first, sizeof(dawn_chest_first))) {
             rh[nrep] = h; rend[nrep] = q; rs[nrep] = dawn_chest_script; rlen[nrep] = sizeof(dawn_chest_script);
             rnl[nrep] = DAWN_CHEST_LINES; nrep++;
@@ -4322,27 +4329,28 @@ static void orochi_apply(int ninja)
 }
 static void hook_SetBEP(void *bc, void *act, int id, int a, int b, int c)
 {
-    if (id == OROCHI_ID) {
+    int mon = FEATURE(SW_ENEMIES) ? id : -1;
+    if (mon == OROCHI_ID) {
         void *game = game_inst();
         orochi_apply(game && RD(int, game, G_CHAPTER) == 9);
     }
-    if (id == ELDERDRAGON_ID) {
+    if (mon == ELDERDRAGON_ID) {
         void *game = game_inst();
         elderdragon_apply(game && RD(int, game, G_CHAPTER) == 8);
     }
-    if (id == EARTHEATER_ID) {
+    if (mon == EARTHEATER_ID) {
         void *game = game_inst();
         eartheater_apply(game && RD(int, game, G_CHAPTER) == 7);
     }
-    if (id == STONEGOLEM_ID) stonegolem_apply();
-    if (id == TALOS_ID) {
+    if (mon == STONEGOLEM_ID) stonegolem_apply();
+    if (mon == TALOS_ID) {
         void *game = game_inst();
         talos_apply(game && RD(int, game, G_CHAPTER) == 0);
     }
     g_origSetBEP(bc, act, id, a, b, c);
     slow_magic_apply();
     /* v3.36: スロウの耐性貫通（案A）。敵の状態異常の効かない印（BTLACT+0x98、敵データ+0x34）の bit2＝スロウを消す */
-    if (act) {
+    if (act && FEATURE(SW_COMBAT)) {
         unsigned *imm = (unsigned *)((unsigned char *)act + 0x98);
         if (*imm & 4) {
             *imm &= ~4u;
@@ -4944,7 +4952,7 @@ static void hook_LForm(void *bc, int form)
     void *game = game_inst();
     if (!game || !bc) return;
     if (!g_boostLoaded) boost_load();
-    if (g_tailAuto && autoWas && !*((unsigned char *)bc + 0x6e35) && tail_formation(bc)) {
+    if (g_tailAuto && FEATURE(SW_REWARDS) && autoWas && !*((unsigned char *)bc + 0x6e35) && tail_formation(bc)) {
         *((unsigned char *)bc + 0x6e35) = autoWas;
         LOGI("auto: kept on for tail formation %d", form);
     }
@@ -4978,6 +4986,7 @@ static int mgc_find(unsigned char *tab, const short (*kv)[2], int n)
 }
 static void slow_magic_apply(void)
 {
+    if (!FEATURE(SW_COMBAT)) return;
     void *game = game_inst();
     if (!game) return;
     unsigned char *tab = *(unsigned char **)((unsigned char *)game + 0x343c0);
@@ -5751,7 +5760,7 @@ static void styx_tick(void)
     styx_command(game);
     static int last = -1;
     if (last != (a | b << 1 | c << 2)) { last = a | b << 1 | c << 2; LOGI("styx: magic %d ability %d job %d", a, b, c); }
-    if (a && b && c && g_guestOn) styx_member(game);
+    if (a && b && c && (g_guestOn || styx_ready(game))) styx_member(game);   /* a Styx who already joined is kept in order even with SW_GUESTS off */
     /* Migrate only the mod's default name, preserving player nicknames. */
     if (styx_ready(game)) {
         u8 *m = member_at(game, STYX_ID);
@@ -5807,7 +5816,7 @@ static int hook_BufLoad(void *bc)
     /* 1.1.12: ザ・サボテンダー（区分0 の 570）が逃げないようにする。毎ターン 0〜100 の乱数を変数 0x20 に入れ、
        「09 01 03 00000020 03 00 0000001e」（変数 0x20 <= 30）なら「とうそう」して逃げる。比べ方 03 を 06（どれでもない＝成り立たない）にして
        逃げる部分を飛ばす。はりせんぼんと「走り回っている！」はそのまま */
-    {
+    if (FEATURE(SW_ENEMIES)) {
         static const u8 k_escCmp[15] = { 0x09, 0x01, 0x03, 0, 0, 0, 0x20, 0x03, 0x00, 0, 0, 0, 0x1e, 0x00, 0x2a };
         int x = (int)be32(nd + 0x10 + 4 * 570);
         u8 *p = nd + 0x10 + x + 32;
@@ -5817,7 +5826,7 @@ static int hook_BufLoad(void *bc)
     /* 1.1.15: 次元城のムーバー（区分0 の 625）が逃げないようにする。行動のたびに、行動回数が 1/2/3/4/5 回以上なら
        乱数 0〜100 が 10/20/30/50/70 未満のとき、また仲間（対象 5）の数が 3 でないとき、+0x12a の「とうそう」へ飛ぶ。
        この 6 つの比べ方を 06（成り立たない）にして、逃げずに攻撃の選び方へ進ませる */
-    {
+    if (FEATURE(SW_ENEMIES)) {
         static const u8 k_rnd[13] = { 0x09, 0x01, 0x05, 0, 0, 0, 0x64, 0x02, 0x00, 0, 0, 0, 0 };
         static const u8 k_cnt[13] = { 0x09, 0x01, 0x06, 0, 0, 0, 0x65, 0x01, 0x00, 0, 0, 0, 0x03 };
         static const u8 k_pct[5] = { 0x46, 0x32, 0x1e, 0x14, 0x0a };
@@ -5917,6 +5926,7 @@ static long hook_AppRun(void *self, void *g)
     input_log_tick();
     cursor_tick();
     dash_restore();                                /* イベントなどほかの処理が動かす前にも戻しておく */
+    mods_alive(g_frame);
     if (g_installed) {
         void *game = game_inst();
         if (game) __atomic_store_n(&g_displayLanguage, RD(int, game, 0x0c), __ATOMIC_RELEASE);
@@ -6079,7 +6089,7 @@ static void sjs_body(void *game, u8 *m, int b)
 {
     u8 *jd = game ? (u8 *)RDP(game, G_JOBDATA) : 0;
     int n = game ? RD(int, game, G_JOBCOUNT) : 0;
-    if (!m || !jd || m[MS_JOB] != SUPPIN || n <= SUPPIN || n > 64) { g_origSJS(game, m, b); return; }
+    if (!FEATURE(SW_JOBLESS) || !m || !jd || m[MS_JOB] != SUPPIN || n <= SUPPIN || n > 64) { g_origSJS(game, m, b); return; }
     u8 *own = jd + SUPPIN * JD_SIZE + JD_PCT;
     u8 saved[7], best[7];
     int any = 0;
@@ -6113,7 +6123,7 @@ static void sjs_body(void *game, u8 *m, int b)
 static void hook_SMPA(void *game, u8 *m)
 {
     g_origSMPA(game, m);
-    if (!m || !game || !p_AddPassive || m[MS_JOB] != SUPPIN) return;
+    if (!FEATURE(SW_JOBLESS) || !m || !game || !p_AddPassive || m[MS_JOB] != SUPPIN) return;
     unsigned got = 0;
     for (unsigned i = 0; i < sizeof(k_inherit) / sizeof(k_inherit[0]); i++) {
         if (!job_mastered(game, m, k_inherit[i].job)) continue;
@@ -6150,7 +6160,7 @@ static void hook_Cmmc(void *game, u8 *m)
 static void hook_MLASC(void *game, u8 *m)
 {
     g_origMLASC(game, m);
-    if (!m || !game || m[MS_JOB] != SUPPIN) return;
+    if (!FEATURE(SW_JOBLESS) || !m || !game || m[MS_JOB] != SUPPIN) return;
     int cnt = RD(int, game, G_SELLIST_N);
     for (int i = 0; i < cnt && i < 128; i++) {
         int id = RD(int, game, G_SELLIST + i * 4);
@@ -6435,7 +6445,7 @@ static void hook_Shop(void *field, u8 *sc)
 {
     g_origShop(field, sc);
     void *game = game_inst();
-    if (!game || sc[1] != 0) return;
+    if (!game || sc[1] != 0 || !FEATURE(SW_SHOPS)) return;  /* the Alarm itself stays defined: a save may hold one */
     int n = RD(int, game, G_SHOP_N);
     int *it = (int *)((u8 *)game + G_SHOP_ITEMS);
     if (n <= 0 || n >= 64) return;
@@ -6473,7 +6483,7 @@ static void hook_SMD(void *bc, u8 *atk, u8 *tgt)
 {
     int pre = tgt ? RD(int, tgt, 0xc8) : 0;
     g_origSMD(bc, atk, tgt);
-    if (!atk || !tgt || !p_GetMgc || RD(int, atk, 0x14) != 1) return;
+    if (!FEATURE(SW_COMBAT) || !atk || !tgt || !p_GetMgc || RD(int, atk, 0x14) != 1) return;
     void *game = game_inst();
     if (!game) return;
     u8 *mgc = p_GetMgc(game, RD(int, atk, 0x46c));
@@ -6506,7 +6516,7 @@ static int g_inhNext;
 
 static void hook_SMES(void *game, u8 *m)
 {
-    if (!game || !m || m[MS_JOB] != SUPPIN) { g_origSMES(game, m); return; }
+    if (!FEATURE(SW_JOBLESS) || !game || !m || m[MS_JOB] != SUPPIN) { g_origSMES(game, m); return; }
     int v[5], k, slot = -1;
     for (k = 0; k < 24; k++) if (g_inhCache[k].m == m) { slot = k; break; }
     if (m == g_sjsMember) {          /* SetJobStatus の続き：+0x1dc.. は引き継いだ値 */
@@ -6546,7 +6556,7 @@ static const char k_memSJ[] = "\x83\x81\x83\x82\x83\x8a\x81\x5b\x83\x59", k_memU
 static void memories_cost_tick(void *game)
 {
     static unsigned warned;
-    if (!game) return;
+    if (!game || !FEATURE(SW_JOBLESS)) return;
     styx_encoding(game);
     if (g_sjis < 0) return;
     u8 *t = (u8 *)RDP(game, G_PASSIVE_TBL);
@@ -6640,7 +6650,7 @@ static u8 *dash_item(void *field)
 static void hook_SyncSB(void *field)
 {
     g_origSyncSB(field);
-    if (!field || !p_AddSB || !g_installed) return;
+    if (!FEATURE(SW_DASH) || !field || !p_AddSB || !g_installed) return;
     uintptr_t S = (uintptr_t)field + FB_BASE;
     if (!RDP(S, 0)) return;
     if (!g_dashLoaded) dash_load();
@@ -6724,7 +6734,7 @@ static int g_formBenchN;
 
 static int form_bench_ok(void *game)
 {
-    return game && ((RD(u8, game, 0x1a180 + 9 * 0x4c4 + 0x5c + 108 / 8) >> (108 % 8)) & 1);
+    return FEATURE(SW_GUESTS) && game && ((RD(u8, game, 0x1a180 + 9 * 0x4c4 + 0x5c + 108 / 8) >> (108 % 8)) & 1);
 }
 
 static int form_parts_ok(void)
@@ -6900,7 +6910,7 @@ static const char *const k_boostHelpSJ[4] = {
     "\x82\xb5\x82\xc1\x82\xdb\x82\xf0\x97\x8e\x82\xc6\x82\xb7\x83\x82\x83\x93\x83\x58\x83\x5e\x81\x5b\x82\xc6\x82\xcc\x90\xed\x93\xac\x82\xc5" "AUTO" "\x82\xf0\x89\xf0\x8f\x9c\x82\xb7\x82\xe9\x82\xa9\x82\xc7\x82\xa4\x82\xa9\x82\xf0\x90\xdd\x92\xe8\x82\xc5\x82\xab\x82\xdc\x82\xb7" };
 static const char k_boostTitleU8[] = "コンフィグ４", k_boostTitleSJ[] = "\x83\x52\x83\x93\x83\x74\x83\x42\x83\x4f\x82\x53";
 
-static int boost_parts_ok(void) { return p_Znwm && p_BtnCtor && p_WAddItem && p_WRemoveItem && p_WGetItem; }
+static int boost_parts_ok(void) { return FEATURE(SW_REWARDS) && p_Znwm && p_BtnCtor && p_WAddItem && p_WRemoveItem && p_WGetItem; }
 
 static void *boost_button(void *w, int type, int id, const char *text, int x, int y, int bw, int bh)
 {
@@ -6983,6 +6993,7 @@ static void boost_build(void *mc)
 static void hook_ConfigF(void *mc)
 {
     g_origConfigF(mc);
+    if (!FEATURE(SW_REWARDS)) return;
     void *w = RDP(mc, 0xc20);
     if (!w || RD(int, w, 0x40) != 1) return;
     int id = RD(int, w, 0x44);
@@ -7015,7 +7026,7 @@ static void hook_ConfigF(void *mc)
 
 static void hook_DrawConf(void *mc, void *g)
 {
-    if (RD(int, mc, 0x28) != 2) { g_origDrawConf(mc, g); return; }
+    if (RD(int, mc, 0x28) != 2 || !FEATURE(SW_REWARDS)) { g_origDrawConf(mc, g); return; }
     void *game = game_inst();
     if (!g_boostPage) {   /* もともとの3ページ目：見出しだけ「コンフィグ４」にする */
         char **t = game ? *(char ***)((u8 *)game + G_SYSMSG) : 0;
@@ -7274,6 +7285,7 @@ static int rest_alive(void *game, const int *ids, int mask)
 
 static void hook_Ibpp(void *bc)
 {
+    if (!FEATURE(SW_GUESTS)) { g_origIbpp(bc); return; }
     if (g_rest < 0) rest_load();
     void *game = game_inst();
     int *ids = (g_rest && game && p_GetMemberIDList) ? p_GetMemberIDList(game) : 0;
@@ -7294,7 +7306,7 @@ static void hook_Ibpp(void *bc)
 
 static void rest_form(void *mc, int trig)
 {
-    if (!g_origIbpp || RD(int, mc, MC_MENU) != MENU_FORMATION) return;
+    if (!FEATURE(SW_GUESTS) || !g_origIbpp || RD(int, mc, MC_MENU) != MENU_FORMATION) return;
     if (g_rest < 0) rest_load();
     u8 *L = form_list(mc);
     if (!L) return;
@@ -7334,7 +7346,7 @@ static int hook_Cif(void *bc, u8 *act, int type, int id)
     u8 *tab = g ? (u8 *)RDP(g, G_FUSION) : 0;
     int n = g ? RD(int, g, G_FUSION_N) : 0;
     int self = m ? (signed char)m[0x30] : -1;
-    if (!tab || n < 1 || n > 64 || self < 0 || self > 7 || m != member_at(g, self))
+    if (!FEATURE(SW_COMBAT) || !tab || n < 1 || n > 64 || self < 0 || self > 7 || m != member_at(g, self))
         return g_origCif(bc, act, type, id);
     u8 saved[64], up[64];
     int any = 0;
@@ -7376,7 +7388,6 @@ static int patch_slot(uintptr_t slot, uintptr_t value)
 /* セーブファイル（save.bin。通常セーブ枠と中断セーブが入っている）を、
    adb で取り出せる場所 /sdcard/Android/data/<パッケージ>/files/save_export.bin へ写す。
    起動時と、アプリが裏に回ったとき（onPause）に行う。ゲームのセーブ自体には触らない */
-#define PKG "com.square_enix.android_googleplay.ffl_gp"
 static u8 g_copyBuf[65536];
 /* src を dst へ写す（一時ファイルに書いてから名前を変える）。写したバイト数、失敗なら -1 */
 static long copy_file(const char *src, const char *dst, const char *tmp)
@@ -7412,7 +7423,6 @@ static long file_size(const char *path)
    取り込む前の save.bin は save_before_import.bin として残す。
    取り込んだら読み込み元を save_import.done に改名し、次の起動で二重に取り込まない。
    大きさが 260000 バイト（このゲームのセーブの大きさ）でなければ取り込まない */
-#define EXT_DIR "/storage/emulated/0/Android/data/" PKG "/files/"
 #define INT_DIR "/data/data/" PKG "/files/"
 #define SAVE_SIZE 260000
 static void import_save(void)
@@ -7504,6 +7514,7 @@ void Java_com_square_1enix_android_1googleplay_ffl_1gp_FFLMod_install(void *env,
             if (rename(ren[k][0], ren[k][1]) == 0) LOGI("renamed %s -> %s", ren[k][0], ren[k][1]);
         }
     }
+    mods_init();
     void *h = dlopen("libjniproxy.so", RTLD_NOW);
     if (!h) { LOGE("dlopen libjniproxy.so failed"); return; }
     void *fn = dlsym(h, SYM_KEYSTATE);
@@ -7670,7 +7681,7 @@ void Java_com_square_1enix_android_1googleplay_ffl_1gp_FFLMod_install(void *env,
     }
     /* カーソル関係は Update と Draw の両方がそろったときだけ入れる */
     int cursorOk = ok[4] && ok[5] && p_GetTouchInfo && p_SetData && p_FillRect;
-    int wideOk = ok[22] && p_GetTouchInfo;
+    int wideOk = ok[22] && p_GetTouchInfo && FEATURE(SW_WIDE);
     for (int i = n - WIDE_HOOKS; i < n; i++) wideOk = wideOk && ok[i];
     if (!wideOk) LOGE("wide: hooks missing, screen left as the game draws it");
     for (int i = 0; i < n; i++) {
@@ -7703,6 +7714,7 @@ void Java_com_square_1enix_android_1googleplay_ffl_1gp_FFLMod_install(void *env,
     else { wide_escape_patch(); wide_panel_patch(); }   /* 1.0-pre3: ワイド表示ではフィールドを広く描く（遠景は hook_DrawFar で伸ばす） */
     menu_step_init();
     g_installed = 1;
+    mods_install(h);
     english_install(h, *(volatile uintptr_t *)(base + OFF_GMAPNAME_GOT) == (uintptr_t)hook_GMapName);
     if (wideOk) display_install(h);
     LOGI("installed v" FFLMOD_VERSION ": base=%lx cursor=%d", base, cursorOk);

@@ -29,6 +29,7 @@ class MainActivity : Activity() {
     private lateinit var log: TextView
     private lateinit var install: Button
     private lateinit var update: Button
+    private lateinit var mods: Button
     private lateinit var export: Button
     private lateinit var importBtn: Button
     private val main = Handler(Looper.getMainLooper())
@@ -61,12 +62,14 @@ class MainActivity : Activity() {
         root.addView(install, lp())
         update = Button(this).apply { text = Texts.get(R.string.manager_4d317c8ecb); setOnClickListener { onUpdate() } }
         root.addView(update, lp())
+        mods = Button(this).apply { text = getString(R.string.mods_open); setOnClickListener { startActivity(Intent(this@MainActivity, ModsActivity::class.java)) } }
+        root.addView(mods, lp())
         export = Button(this).apply { text = Texts.get(R.string.manager_0c56af39c8); setOnClickListener { openSave("fflmod.intent.action.EXPORT_SAVE") } }
         root.addView(export, lp())
         importBtn = Button(this).apply { text = Texts.get(R.string.manager_70a602ed0c); setOnClickListener { openSave("fflmod.intent.action.IMPORT_SAVE") } }
         root.addView(importBtn, lp())
         /* ボタンの英字を大文字にしない（Android の既定は大文字にする） */
-        for (b in listOf(install, update, export, importBtn)) b.isAllCaps = false
+        for (b in listOf(install, update, mods, export, importBtn)) b.isAllCaps = false
         log = TextView(this).apply { textSize = 12f; setTextIsSelectable(true) }
         root.addView(log, lp())
         setContentView(ScrollView(this).apply { addView(root) })
@@ -181,6 +184,7 @@ class MainActivity : Activity() {
         install.isEnabled = !busy && ((st is GameState.Original && st.ok) ||
                 (st is GameState.NotInstalled && Store.builtApks(this) != null))
         update.isEnabled = !busy && st is GameState.Modded
+        mods.isEnabled = !busy
         export.isEnabled = !busy && st is GameState.Modded
         importBtn.isEnabled = !busy && st is GameState.Modded
     }

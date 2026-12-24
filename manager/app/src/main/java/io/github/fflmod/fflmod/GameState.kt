@@ -17,7 +17,8 @@ sealed class GameState {
     data class Original(val versionCode: Long, val ok: Boolean, val detail: String) : GameState()
 
     /** fflmod の署名。version は libfflmod.so から読んだ版（読めなければ null） */
-    data class Modded(val version: String?) : GameState()
+    /** packs: this version can take mod packs and switches (src/mods.h) */
+    data class Modded(val version: String?, val packs: Boolean = false) : GameState()
 
     /** どちらでもない署名 */
     data class Unknown(val certSha256: String) : GameState()
@@ -46,7 +47,7 @@ object Game {
         val cert = certSha256(info) ?: return GameState.Unknown("?")
         return when (cert) {
             CERT_ORIGINAL -> checkOriginal(info)
-            CERT_FFLMOD -> GameState.Modded(modVersion(info))
+            CERT_FFLMOD -> modded(info)
             else -> GameState.Unknown(cert)
         }
     }
@@ -96,17 +97,17 @@ object Game {
     }
 
     /** 入っている arm64 の分割ファイルの libfflmod.so から "installed v1.0-pre1:" の版を読む */
-    private fun modVersion(info: PackageInfo): String? = try {
+    private fun modded(info: PackageInfo): GameState.Modded = try {
         val ai = info.applicationInfo
         val arm64 = ai?.splitSourceDirs?.firstOrNull { it.contains("arm64_v8a") }
-        if (arm64 == null) null else ZipFile(arm64).use { z ->
-            val e = z.getEntry("lib/arm64-v8a/libfflmod.so") ?: return@use null
+        if (arm64 == null) GameState.Modded(null) else ZipFile(arm64).use { z ->
+            val e = z.getEntry("lib/arm64-v8a/libfflmod.so") ?: return@use GameState.Modded(null)
             val bytes = z.getInputStream(e).use { it.readBytes() }
             val s = String(bytes, Charsets.ISO_8859_1)
-            Regex("installed v([0-9A-Za-z.-]+):").find(s)?.groupValues?.get(1)
+            GameState.Modded(Regex("installed v([0-9A-Za-z.-]+):").find(s)?.groupValues?.get(1), "fflmod_mods.pak" in s)
         }
     } catch (e: Exception) {
-        null
+        GameState.Modded(null)
     }
 
     fun sha256(f: File): String {
