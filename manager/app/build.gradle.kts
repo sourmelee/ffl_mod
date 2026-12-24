@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.fflmod.fflmod"
         minSdk = 24
         targetSdk = 34
-        versionCode = 13
-        versionName = "1.1.38-en1"
+        versionCode = 15
+        versionName = "1.1.38-en3"
     }
 
     // 公開用の署名。鍵は GitHub の Secrets から release ワークフローが渡す（リポジトリには入れない）。

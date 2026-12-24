@@ -28,7 +28,7 @@ Currently based on upstream **1.1.38**.
   (not the game), then install this one and press **Update mod**. Saves stay in place.
 - Exporting a save before each update is a good habit.
 
-Preview versions have a `-` in their name (`1.1.38-en1`). Hold the version line in the manager to switch previews on or off.
+Preview versions have a `-` in their name (`1.1.38-en3`). Hold the version line in the manager to switch previews on or off.
 
 ## Features
 
@@ -42,6 +42,16 @@ Preview versions have a `-` in their name (`1.1.38-en1`). Hold the version line 
 
 Challenge dungeons can only be tried with guests before you clear the chapter they belong to.
 
+## Mod packs and switches
+
+**Mods and features** in the manager (since 1.1.38-en3) does two things:
+
+- **Mod packs:** add ZIP files that replace graphics, music, text, data or maps, choose their order, and turn each one on or off.
+- **Switches:** turn off the parts of FFLmod that you don't want, such as the reward rates or the enemy changes.
+
+Press **Apply** when you are done. [Mod packs and switches](docs/MOD_PACKS.md) explains both, and how to make a pack.
+Packs can also add [new maps and characters](docs/NEW_MAPS.md).
+
 ## Going back to the original
 
 Uninstall the modded game and reinstall the original from Google Play. Modded saves do not work in the original;
@@ -52,6 +62,7 @@ it continues from your cloud save.
 - `sh tests/run.sh` runs every check that needs no game files.
 - `python3 -I tools/verify_offsets.py libjniproxy.so` checks all hooks against the library from your own copy of the game.
 - After merging upstream, `tools/check_untranslated.py` lists new Japanese text. See [ENGLISH_TRANSLATION.md](ENGLISH_TRANSLATION.md).
+- `tests/emulate_mods.py` runs the pack loader against your own copy of the game's library and `main.obb`.
 - Releases: set the version in `src/fflmod.c` and `manager/app/build.gradle.kts`, add `release-notes/VERSION.md`, and push to `main`.
 
 ## License

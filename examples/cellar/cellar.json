@@ -1,0 +1,18 @@
+{
+  "map": 4200,
+  "chapter": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+  "tiles": "cellar.tmj",
+  "name": "Secret Cellar",
+  "music": 18,
+  "start": [7, 9],
+  "people": [
+    { "at": [5, 5], "sprite": 1500, "facing": "right", "walk": "area", "area": [4, 4, 5, 2],
+      "says": ["Shh! Nobody knows about this place.", "The barrels? Rainwater. I collect it."] },
+    { "at": [11, 5], "sprite": 1500, "facing": "left",
+      "says": { "speaker": "Merchant", "text": "Best prices underground." },
+      "shop": { "title": "Cellar Shop", "items": [420, 421, 432, 426, 435] } }
+  ],
+  "signs": [
+    { "at": [11, 3], "says": "The slate says: \"Buy more barrels.\"" }
+  ]
+}
