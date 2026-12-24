@@ -1,4 +1,4 @@
-# English integration: 1.1.38-en1
+# English integration: 1.1.38-en2
 
 This fork wires the reviewed translations into the native hooks and Android
 interfaces. It retains Japanese support in the same universal game installation.
@@ -14,7 +14,8 @@ Original game data and the OBB are unchanged. `DISPLAY_4X3.md` describes the
 | Story overrides | 161 |
 | Manager / save dialog strings | 68 / 19 |
 | Hook table | 80 hooks match the retail 1.2.0 `libjniproxy.so` (`tools/verify_offsets.py`) |
-| Device | 1.1.15-en1 was reported working on a device; 1.1.38-en1 has not been run on one yet |
+| Device | 1.1.15-en1 was reported working on a device; 1.1.38-en1 and 1.1.38-en2 have not been run on one yet |
+| Packs and switches | Loader run against the retail library (`tests/emulate_mods.py`); manager and hand-over run on Android 9 and 14 emulators with a stand-in game. The effect of each switch in the running game is not tested yet |
 
 New text uses names from the game's own English tables: World of Light / Darkness /
 Dusk, "rift", "Crystal". The rift menu's third choice and the sealed door in
@@ -25,6 +26,17 @@ One import slot holds one hook, so git merged both without a conflict while the
 second would have failed at run time. `hook_GMapName` now passes its result to
 `english_map_name`; our own hook is only a fallback. `tools/verify_offsets.py`
 prints a note when a fork hook and an upstream hook meet in one slot.
+
+## What 1.1.38-en2 adds
+
+Mod packs and feature switches are this fork's own ([docs/MOD_PACKS.md](docs/MOD_PACKS.md)). For the next merge:
+
+- Every upstream feature that a switch covers starts with a `FEATURE(SW_…)` test in `src/fflmod.c`. When upstream adds a feature,
+  decide which switch it belongs to. When upstream rewrites a gated function, check that the test is still there.
+- `mods_init()` must stay the first call of the installation and `mods_install(h)` must come before `english_install`.
+- The texts of the manager's new screen are in `res/values/mods.xml` and `res/values-ja/mods.xml`. They are written by hand; the generator
+  does not touch them.
+- `src/smali/FFLModMods.smali` is generated from `src/java/FFLModMods.java` by `tools/java2smali.sh`.
 
 ## Merging a new upstream version
 
