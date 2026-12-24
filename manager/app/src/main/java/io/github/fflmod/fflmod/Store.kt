@@ -21,8 +21,13 @@ object Store {
     fun setMessage(ctx: Context, message: String, log: String) =
         sp(ctx).edit().putString("message", message).putString("log", log).apply()
 
-    /** 試験版（プレリリース）も受け取るか */
-    fun testing(ctx: Context): Boolean = sp(ctx).getBoolean("testing", false)
+    /**
+     * 試験版（プレリリース）も受け取るか。A manager that is itself a preview (a "-" in its version) looks for previews
+     * unless told otherwise; without this a fresh install would find no release while only previews are published.
+     */
+    fun testing(ctx: Context): Boolean = sp(ctx).getBoolean("testing", isPreview(ctx))
+    private fun isPreview(ctx: Context): Boolean =
+        ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName?.contains('-') == true
     fun setTesting(ctx: Context, on: Boolean) = sp(ctx).edit().putBoolean("testing", on).apply()
 
     /** 作った APK 一式の場所 */

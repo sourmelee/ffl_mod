@@ -1,5 +1,6 @@
 package io.github.fflmod.fflmod
 
+import android.content.res.AssetManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -17,6 +18,16 @@ object Release {
     /** 試験版（プレリリース）も最新の候補に入れるか。ふだんは正式版だけ（画面の長押しで切り替え、Store が覚える） */
     @Volatile var includePre = false
 
+    /**
+     * Test builds carry the payload in assets/patch (tools/build-manager-local.sh, PATCH_DIR), so a version can be
+     * tried on a device before it is published. Released managers have no such folder and always download.
+     */
+    @Volatile var bundled: AssetManager? = null
+
+    fun findBundled(assets: AssetManager) {
+        bundled = if (assets.list("patch")?.contains("files.json") == true) assets else null
+    }
+
     class Patch(
         val tag: String,
         val version: String,
@@ -28,10 +39,22 @@ object Release {
 
     /** いちばん新しい Release（試験版は includePre のときだけ）の差分一式 */
     fun fetchLatest(log: (String) -> Unit): Patch {
+        val local = bundled
+        if (local != null) {
+            log("Test build: using the bundled files")
+            return read("test build", log) { name -> local.open("patch/$name").use { it.readBytes() } }
+        }
         val rel = latestRelease()
         val tag = rel.getString("tag_name")
         log("Release $tag")
-        val info = JSONObject(String(get(asset(rel, "files.json")!!), Charsets.UTF_8))
+        return read(tag, log) { name ->
+            get(asset(rel, name) ?: throw IOException(Texts.get(R.string.manager_e2a333a2c7, name)))
+        }
+    }
+
+    /** files.json を調べ、その通りの中身であることを確かめて返す。open は名前からファイルの中身を返す */
+    private fun read(tag: String, log: (String) -> Unit, open: (String) -> ByteArray): Patch {
+        val info = JSONObject(String(open("files.json"), Charsets.UTF_8))
         if (info.getInt("format") != FORMAT) throw IOException(Texts.get(R.string.manager_584e19c1d4, info.getInt("format")))
         if (info.getInt("interface") != INTERFACE) throw IOException(Texts.get(R.string.manager_99795bac71, info.getInt("interface")))
         val game = info.getJSONObject("game")
@@ -43,8 +66,7 @@ object Release {
         val data = HashMap<String, ByteArray>()
         for (name in listOf("fflmod.dex", "libfflmod.so")) {
             val meta = files.getJSONObject(name)
-            val url = asset(rel, name) ?: throw IOException(Texts.get(R.string.manager_e2a333a2c7, name))
-            val d = get(url)
+            val d = open(name)
             if (d.size.toLong() != meta.getLong("size") || sha256(d) != meta.getString("sha256"))
                 throw IOException(Texts.get(R.string.manager_622863d65c, name))
             log("$name ${d.size} bytes")
@@ -56,7 +78,10 @@ object Release {
     }
 
     /** 最新の mod の版（タグの v を除いたもの）。一覧だけを読み、mod の中身はダウンロードしない */
-    fun latestVersion(): String = latestRelease().getString("tag_name").removePrefix("v")
+    fun latestVersion(): String {
+        val local = bundled ?: return latestRelease().getString("tag_name").removePrefix("v")
+        return JSONObject(local.open("patch/files.json").use { String(it.readBytes(), Charsets.UTF_8) }).getString("version")
+    }
 
     /**
      * 公開した日時がいちばん新しい Release（試験版は includePre のときだけ）。GitHub の一覧は版の名前の順（pre10 が pre2 より後ろ）に

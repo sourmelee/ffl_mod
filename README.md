@@ -1,5 +1,7 @@
 # FFLmod
 
+**English edition: see [README_EN.md](README_EN.md).** この版は英語対応のフォークです。本家：[fflmod/ffl_mod](https://github.com/fflmod/ffl_mod)
+
 『ファイナルファンタジー レジェンズ 光と闇の戦士』（Android版）向けの非公式modです。\
 コントローラー・キーボードで遊べるようにし、遊びやすさを改善しています。
 

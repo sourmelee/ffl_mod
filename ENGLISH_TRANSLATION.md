@@ -1,17 +1,61 @@
-# English integration: 1.1.15-en1
+# English integration: 1.1.38-en1
 
-This fork now wires the reviewed translations into the native hooks and Android
+This fork wires the reviewed translations into the native hooks and Android
 interfaces. It retains Japanese support in the same universal game installation.
-Original game data and the OBB are unchanged.
+Original game data and the OBB are unchanged. `DISPLAY_4X3.md` describes the
+4:3 display support.
 
-The source also now includes automatic 4:3 display support; see
-`DISPLAY_4X3.md` for its behavior, tests, and remaining Android verification.
+## State
+
+| | |
+| --- | --- |
+| Upstream base | 1.1.38 (`2743c36`), merged 2026-12-24 |
+| Native strings | 32 (nine new since 1.1.15-en1) |
+| Story overrides | 161 |
+| Manager / save dialog strings | 68 / 19 |
+| Hook table | 80 hooks match the retail 1.2.0 `libjniproxy.so` (`tools/verify_offsets.py`) |
+| Device | 1.1.15-en1 was reported working on a device; 1.1.38-en1 has not been run on one yet |
+
+New text uses names from the game's own English tables: World of Light / Darkness /
+Dusk, "rift", "Crystal". The rift menu's third choice and the sealed door in
+Mt. Gulg are the game's own messages and were already in English.
+
+Upstream 1.1.27 began to hook `GameClass::GetMapName`, which this fork also hooked.
+One import slot holds one hook, so git merged both without a conflict while the
+second would have failed at run time. `hook_GMapName` now passes its result to
+`english_map_name`; our own hook is only a fallback. `tools/verify_offsets.py`
+prints a note when a fork hook and an upstream hook meet in one slot.
+
+## Merging a new upstream version
+
+```sh
+git fetch upstream && git merge upstream/main
+python3 -I tools/check_untranslated.py          # lists Japanese text without English
+# wrap new text in LOCAL_TEXT(game, sjis, utf8, sj); add it to translations/catalog.json and japanese_strings.csv
+node tools/generate_localization.mjs            # update the expected count there and in tests/localization_test.c
+sh tests/run.sh
+python3 -I tools/verify_offsets.py path/to/libjniproxy.so
+```
+
+## Releasing
+
+Set `FFLMOD_VERSION` in `src/fflmod.c` and `versionCode` / `versionName` in
+`manager/app/build.gradle.kts`, add `release-notes/VERSION.md`, and bring them to
+`main`. The release workflow then builds and publishes. It needs two repository
+secrets: `FFLMOD_KEYSTORE_B64` and `FFLMOD_KEYSTORE_PASSWORD`. The keystore must be
+the one that signed the 1.1.15-en1 manager; the workflow stops on any other
+certificate, because Android would refuse the update. Keep a backup of that file:
+without it no installed manager can be updated in place. The game itself is signed
+with the key in the manager's assets, which is the same as upstream's.
+
+A `-` in the version makes a pre-release. To try a build before publishing, put the
+payload into the manager with `PATCH_DIR` (`tools/build-manager-local.sh`).
 
 ## Implemented
 
 - English recognition for the Magus, For debugging, and Recollect guards;
   the original Japanese UTF-8/SJIS checks remain available.
-- English selections for 23 native names, descriptions, help strings, Dash
+- English selections for 32 native names, descriptions, help strings, Dash
   labels, and the fourth configuration page. Already-patched checks use the
   same selected strings. Recollect's cost is reapplied if the table reloads.
 - Migration of Styx's recognized default name, preserving other nicknames.
@@ -33,7 +77,7 @@ by dynamic symbol and expected function pointer. It adds no guessed GOT offsets.
 The existing mod's supported-binary checks still apply. Other mods' unexpected
 nonempty text is preserved rather than overwritten.
 
-## Validation completed locally
+## History: validation of 1.1.15-en1 (2026-11-21)
 
 - Generated data/resources match the reviewed translation inputs.
 - The native source passed ARM64 C compile/static analysis with Clang 19.1.5.
@@ -47,52 +91,9 @@ nonempty text is preserved rather than overwritten.
   min SDK 24 / target SDK 34 were inspected in the final APK.
 - Save-dialog helper references and invoke register bounds passed static checks.
 
-## Build and playtest status
-
-`out/dist/fflmod-manager-1.1.15-en1-debug.apk` is a working **development manager
-build**. It is not an installed English game patch. It uses a locally generated
-debug signing certificate, separate from an upstream signed manager. The fork
-needs a matching release payload before its download/install flow can obtain
-this new English game mod. No release has been published.
-
-A complete ARM64 `.so` and injected `.dex` were **not built locally**. The full
-Clang driver and apktool/smali assembler are missing, and tool downloads fail
-with DNS resolution errors. The installed Clang analysis tool can validate C
-but cannot link the Android shared library. The installed Android Studio smali
-plugin supplies an editor parser, not the required assembler.
-
-Gradle also could not connect to its local daemon. The offline manager build
-used `tools/build-manager-local.ps1` instead. Its cached tool versions differ
-from the unchanged normal Gradle 8.7 / AGP 8.5.2 / Kotlin 1.9.24 configuration.
-
-ADB could not start/connect to its server. No Android installation, screenshot,
-save migration, menu inspection, or gameplay verification was performed.
-All runtime changes remain unverified on the supported Android binary.
-
-## Finish the standard build
-
-On a host with clang/lld, Java, Python, and the pinned apktool JAR:
-
-```sh
-APKTOOL=/path/to/apktool_2.10.0.jar sh tools/build.sh - out/native
-python3 tools/mkpatch.py out/native/work out/payload 1.1.15-en1
-cd manager
-gradle :app:assembleDebug --no-daemon
-```
-
-The source-only `-` build needs no APK or OBB as input. The build workflow now
-has a payload job that runs the host tests, verifies the pinned apktool SHA-256,
-and builds `.so`, `.dex`, and `files.json` artifacts. This workflow has not been
-pushed or run remotely. It does not publish releases. The separate existing
-release workflow still requires the project's normal release process.
-
-The `-en1` suffix is treated as a prerelease by that existing release workflow.
-If distributing it that way, enable prerelease updates in the manager by
-long-pressing its version display. Do not mark this untested build stable.
-
 ## Translation maintenance
 
-For the 110 original source strings, edit column D in
+For the 119 source strings, edit column D in
 `translations/japanese_strings.csv`, then run:
 
 ```sh
@@ -117,6 +118,7 @@ coverage figures are provenance, not a new claim of a full Android playthrough.
 
 Before release, test English and Japanese; language changes; an existing save
 with a custom nickname; Styx/Blue Magic/Alarm; Recollect's cost and Slow help;
-configuration page 4; restored moogle entrances; challenge and ghost-ship text;
+Config tabs 3 and 4 (reward rates, Tail Battle AUTO); the rift in the airship and the
+crystal in the Crystal Temple; restored moogle entrances; challenge and ghost-ship text;
 coordinate/Karma captions; and both save import/export flows. Confirm wrapping,
 font fit, page breaks, and dialogue control tags on an actual device.
