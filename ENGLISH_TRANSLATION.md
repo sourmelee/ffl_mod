@@ -14,7 +14,7 @@ Original game data and the OBB are unchanged. `DISPLAY_4X3.md` describes the
 | Story overrides | 161 |
 | Manager / save dialog strings | 68 / 19 |
 | Hook table | 80 hooks match the retail 1.2.0 `libjniproxy.so` (`tools/verify_offsets.py`) |
-| Device | 1.1.15-en1 was reported working on a device; 1.1.38-en1, 1.1.38-en2 and 1.1.38-en3 have not been run on one yet |
+| Device | 1.1.15-en1 and 1.1.38-en3 were reported running on a phone; new maps have not been tried on one yet |
 | Packs and switches | Loader run against the retail library (`tests/emulate_mods.py`); manager and hand-over run on Android 9 and 14 emulators with a stand-in game. The effect of each switch in the running game is not tested yet |
 | New maps | The game's own map loader and event engine run on the example pack, from an unmodified library in an emulator; not seen in the running game yet |
 
@@ -28,7 +28,7 @@ second would have failed at run time. `hook_GMapName` now passes its result to
 `english_map_name`; our own hook is only a fallback. `tools/verify_offsets.py`
 prints a note when a fork hook and an upstream hook meet in one slot.
 
-## What 1.1.38-en2 adds
+## Packs and switches (1.1.38-en3)
 
 Mod packs and feature switches are this fork's own ([docs/MOD_PACKS.md](docs/MOD_PACKS.md)). For the next merge:
 
@@ -39,7 +39,7 @@ Mod packs and feature switches are this fork's own ([docs/MOD_PACKS.md](docs/MOD
   does not touch them.
 - `src/smali/FFLModMods.smali` is generated from `src/java/FFLModMods.java` by `tools/java2smali.sh`.
 
-## What 1.1.38-en3 adds
+## New maps in packs (1.1.38-en3)
 
 New maps, people, signs, shops and doors in packs ([docs/NEW_MAPS.md](docs/NEW_MAPS.md)). For the next merge:
 

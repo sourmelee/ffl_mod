@@ -44,13 +44,13 @@ Challenge dungeons can only be tried with guests before you clear the chapter th
 
 ## Mod packs and switches
 
-**Mods and features** in the manager (since 1.1.38-en2) does two things:
+**Mods and features** in the manager (since 1.1.38-en3) does two things:
 
 - **Mod packs:** add ZIP files that replace graphics, music, text, data or maps, choose their order, and turn each one on or off.
 - **Switches:** turn off the parts of FFLmod that you don't want, such as the reward rates or the enemy changes.
 
 Press **Apply** when you are done. [Mod packs and switches](docs/MOD_PACKS.md) explains both, and how to make a pack.
-Since 1.1.38-en3 packs can also add [new maps and characters](docs/NEW_MAPS.md).
+Packs can also add [new maps and characters](docs/NEW_MAPS.md).
 
 ## Going back to the original
 

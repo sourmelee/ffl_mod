@@ -1,6 +1,6 @@
 # Mod packs and switches
 
-Since 1.1.38-en2. Open the manager and press **Mods and features**.
+Since 1.1.38-en3. Open the manager and press **Mods and features**.
 
 - **Mod packs** replace files of the game: graphics, music, sounds, text, data and maps.
 - **Switches** turn parts of FFLmod itself off.
