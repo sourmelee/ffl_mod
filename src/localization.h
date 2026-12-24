@@ -60,12 +60,15 @@ static void hook_MessageList(void *field, const char **text, const char **names)
     void *game = game_inst();
     english_story_apply(game, field);
 }
-static const char *hook_MapName(void *game, int id)
+static const char *english_map_name(void *game, int id, const char *name)
 {
-    const char *name = g_origMapName(game, id);
     if (text_english(game) && id == 165 && RD(int, game, 0x1a030) > id && name && !*name)
         return k_challengeNameEnglish;
     return name;
+}
+static const char *hook_MapName(void *game, int id)
+{
+    return english_map_name(game, id, g_origMapName(game, id));
 }
 
 /* Resolve the import by its ELF dynamic symbol, rather than introducing more
@@ -125,9 +128,12 @@ static int english_import(void *handle, const char *name, uintptr_t hook, void *
     }
     return 0;
 }
-static void english_install(void *handle)
+/* Upstream 1.1.27 hooks GetMapName itself (hook_GMapName, for the Worlds of
+ * Light/Darkness/Dusk) and calls english_map_name. Only add our own hook when
+ * that one could not be installed: the import can hold one hook. */
+static void english_install(void *handle, int map_name_hooked)
 {
     int messages = english_import(handle, "_ZN10FieldClass14SetMessageListEPPKcS2_", (uintptr_t)hook_MessageList, (void **)&g_origMessageList);
-    int maps = english_import(handle, "_ZN9GameClass10GetMapNameEi", (uintptr_t)hook_MapName, (void **)&g_origMapName);
+    int maps = map_name_hooked || english_import(handle, "_ZN9GameClass10GetMapNameEi", (uintptr_t)hook_MapName, (void **)&g_origMapName);
     LOGI("English: message hook %d map-name hook %d", messages, maps);
 }

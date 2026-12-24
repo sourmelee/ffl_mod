@@ -22,6 +22,19 @@
 "in-game-8c3c2f2ac7","in_game","戦闘で手に入るギルの倍率を選べます","Choose the multiplier for gil earned in battle.","src/fflmod.c:6040 | src/fflmod.c:6043","k_boostHelpU8 | k_boostHelpSJ","utf-8 | shift_jis"
 "in-game-c249b52d0c","in_game","戦闘で手に入るAPの倍率を選べます","Choose the multiplier for AP earned in battle.","src/fflmod.c:6040 | src/fflmod.c:6044","k_boostHelpU8 | k_boostHelpSJ","utf-8 | shift_jis"
 "in-game-de4b2b8ea7","in_game","コンフィグ４","Config 4","src/fflmod.c:6045 | src/fflmod.c:6045","k_boostTitleU8 | k_boostTitleSJ","utf-8 | shift_jis"
+"in-game-3fc3160518","in_game","しっぽ戦のAUTO","Tail Battle AUTO","src/fflmod.c:6890 | src/fflmod.c:6891","k_boostRowU8 | k_boostRowSJ","utf-8 | shift_jis"
+"in-game-55474e1743","in_game","解除","Turn Off","src/fflmod.c:6892 | src/fflmod.c:6893","k_tailOptU8 | k_tailOptSJ","utf-8 | shift_jis"
+"in-game-151be8d7f6","in_game","継続","Keep On","src/fflmod.c:6892 | src/fflmod.c:6893","k_tailOptU8 | k_tailOptSJ","utf-8 | shift_jis"
+"in-game-907673194d","in_game","しっぽを落とすモンスターとの戦闘でAUTOを解除するかどうかを設定できます","Choose whether AUTO turns off in battles against monsters that drop tails.","src/fflmod.c:6894 | src/fflmod.c:6896","k_boostHelpU8 | k_boostHelpSJ","utf-8 | shift_jis"
+"in-game-7747c470d9","in_game","次元のほころびが揺らいでいる。
+どの世界の姿にしますか？","The rift is wavering.
+Which world should appear?","src/world_tab.h:99 | src/world_tab.h:95","k_worldAskU8 | k_worldAskSJ","utf-8 | shift_jis"
+"in-game-3ed45ef5be","in_game","クリスタルは
+穏やかな光をたたえている。","The Crystal gives off
+a gentle light.","src/world_tab.h:98 | src/world_tab.h:97","k_worldCrystalU8 | k_worldCrystalSJ","utf-8 | shift_jis"
+"in-game-ccd8d5638a","in_game","光の世界","World of Light","src/world_tab.h:101 | src/world_tab.h:100","k_worldLightU8 | k_worldLightSJ","utf-8 | shift_jis"
+"in-game-f834b14f8c","in_game","闇の世界","World of Darkness","src/world_tab.h:103 | src/world_tab.h:102","k_worldDarkU8 | k_worldDarkSJ","utf-8 | shift_jis"
+"in-game-353c50a63f","in_game","黄昏の世界","World of Dusk","src/world_tab.h:105 | src/world_tab.h:104","k_worldTwiU8 | k_worldTwiSJ","utf-8 | shift_jis"
 "manager-ff89962242","manager","FFレジェンズ mod導入アプリ","FF Dimensions Mod Installer","manager/app/src/main/AndroidManifest.xml:16","android:label","utf-8"
 "manager-826dfe1be9","manager","確認の画面を出せませんでした","Could not open the confirmation screen.","manager/app/src/main/java/io/github/fflmod/fflmod/Installer.kt:69","","utf-8"
 "manager-2b226235e6","manager","modを導入","Install mod","manager/app/src/main/java/io/github/fflmod/fflmod/MainActivity.kt:60","","utf-8"

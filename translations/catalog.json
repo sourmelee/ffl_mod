@@ -474,6 +474,186 @@
     ]
   },
   {
+    "id": "in-game-3fc3160518",
+    "category": "in_game",
+    "japanese": "しっぽ戦のAUTO",
+    "english": "Tail Battle AUTO",
+    "occurrences": [
+      {
+        "file": "src/fflmod.c",
+        "line": 6890,
+        "encoding": "utf-8",
+        "symbol": "k_boostRowU8"
+      },
+      {
+        "file": "src/fflmod.c",
+        "line": 6891,
+        "encoding": "shift_jis",
+        "symbol": "k_boostRowSJ"
+      }
+    ]
+  },
+  {
+    "id": "in-game-55474e1743",
+    "category": "in_game",
+    "japanese": "解除",
+    "english": "Turn Off",
+    "occurrences": [
+      {
+        "file": "src/fflmod.c",
+        "line": 6892,
+        "encoding": "utf-8",
+        "symbol": "k_tailOptU8"
+      },
+      {
+        "file": "src/fflmod.c",
+        "line": 6893,
+        "encoding": "shift_jis",
+        "symbol": "k_tailOptSJ"
+      }
+    ]
+  },
+  {
+    "id": "in-game-151be8d7f6",
+    "category": "in_game",
+    "japanese": "継続",
+    "english": "Keep On",
+    "occurrences": [
+      {
+        "file": "src/fflmod.c",
+        "line": 6892,
+        "encoding": "utf-8",
+        "symbol": "k_tailOptU8"
+      },
+      {
+        "file": "src/fflmod.c",
+        "line": 6893,
+        "encoding": "shift_jis",
+        "symbol": "k_tailOptSJ"
+      }
+    ]
+  },
+  {
+    "id": "in-game-907673194d",
+    "category": "in_game",
+    "japanese": "しっぽを落とすモンスターとの戦闘でAUTOを解除するかどうかを設定できます",
+    "english": "Choose whether AUTO turns off in battles against monsters that drop tails.",
+    "occurrences": [
+      {
+        "file": "src/fflmod.c",
+        "line": 6894,
+        "encoding": "utf-8",
+        "symbol": "k_boostHelpU8"
+      },
+      {
+        "file": "src/fflmod.c",
+        "line": 6896,
+        "encoding": "shift_jis",
+        "symbol": "k_boostHelpSJ"
+      }
+    ]
+  },
+  {
+    "id": "in-game-7747c470d9",
+    "category": "in_game",
+    "japanese": "次元のほころびが揺らいでいる。\nどの世界の姿にしますか？",
+    "english": "The rift is wavering.\nWhich world should appear?",
+    "occurrences": [
+      {
+        "file": "src/world_tab.h",
+        "line": 99,
+        "encoding": "utf-8",
+        "symbol": "k_worldAskU8"
+      },
+      {
+        "file": "src/world_tab.h",
+        "line": 95,
+        "encoding": "shift_jis",
+        "symbol": "k_worldAskSJ"
+      }
+    ]
+  },
+  {
+    "id": "in-game-3ed45ef5be",
+    "category": "in_game",
+    "japanese": "クリスタルは\n穏やかな光をたたえている。",
+    "english": "The Crystal gives off\na gentle light.",
+    "occurrences": [
+      {
+        "file": "src/world_tab.h",
+        "line": 98,
+        "encoding": "utf-8",
+        "symbol": "k_worldCrystalU8"
+      },
+      {
+        "file": "src/world_tab.h",
+        "line": 97,
+        "encoding": "shift_jis",
+        "symbol": "k_worldCrystalSJ"
+      }
+    ]
+  },
+  {
+    "id": "in-game-ccd8d5638a",
+    "category": "in_game",
+    "japanese": "光の世界",
+    "english": "World of Light",
+    "occurrences": [
+      {
+        "file": "src/world_tab.h",
+        "line": 101,
+        "encoding": "utf-8",
+        "symbol": "k_worldLightU8"
+      },
+      {
+        "file": "src/world_tab.h",
+        "line": 100,
+        "encoding": "shift_jis",
+        "symbol": "k_worldLightSJ"
+      }
+    ]
+  },
+  {
+    "id": "in-game-f834b14f8c",
+    "category": "in_game",
+    "japanese": "闇の世界",
+    "english": "World of Darkness",
+    "occurrences": [
+      {
+        "file": "src/world_tab.h",
+        "line": 103,
+        "encoding": "utf-8",
+        "symbol": "k_worldDarkU8"
+      },
+      {
+        "file": "src/world_tab.h",
+        "line": 102,
+        "encoding": "shift_jis",
+        "symbol": "k_worldDarkSJ"
+      }
+    ]
+  },
+  {
+    "id": "in-game-353c50a63f",
+    "category": "in_game",
+    "japanese": "黄昏の世界",
+    "english": "World of Dusk",
+    "occurrences": [
+      {
+        "file": "src/world_tab.h",
+        "line": 105,
+        "encoding": "utf-8",
+        "symbol": "k_worldTwiU8"
+      },
+      {
+        "file": "src/world_tab.h",
+        "line": 104,
+        "encoding": "shift_jis",
+        "symbol": "k_worldTwiSJ"
+      }
+    ]
+  },
+  {
     "id": "internal-reference-11d3cd0756",
     "category": "internal_reference",
     "japanese": "単体の行動を遅くする",
