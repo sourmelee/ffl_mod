@@ -101,6 +101,9 @@ static void test_native_text(void)
     RD(int,full,0x0c)=1;
     assert(hook_MapName(full,165)==k_challengeNameEnglish);
     assert(text_equal(hook_MapName(full,2),"Other map"));
+    /* Upstream's own GetMapName hook passes its (possibly redirected) result through here. */
+    assert(english_map_name(full,165,"")==k_challengeNameEnglish);
+    assert(text_equal(english_map_name(full,303,"World of Light"),"World of Light"));
     RD(int,full,0x0c)=0; assert(text_equal(hook_MapName(full,165),""));
     free(full);
 }
@@ -135,6 +138,6 @@ int main(void)
 {
     for(int bank=0;bank<16;bank++) test_story_bank(bank);
     test_native_text(); test_import_resolution();
-    puts("PASS: all 16 banks, 161 overlays, 23 native strings, language restoration, guards, map names and ELF import validation");
+    puts("PASS: all 16 banks, 161 overlays, 32 native strings, language restoration, guards, map names and ELF import validation");
     return 0;
 }

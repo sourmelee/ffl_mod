@@ -1,5 +1,9 @@
 name: release
 
+# English fork: a release is made when main receives release-notes/VERSION.md for the version in src/fflmod.c
+# (FFLMOD_VERSION, e.g. 1.1.38-en1). Notes that arrive from upstream merges (1.1.38.md) never start a release.
+# Repository secrets: FFLMOD_KEYSTORE_B64 (the keystore, base64) and FFLMOD_KEYSTORE_PASSWORD.
+#
 # 公開ソースから差分一式と管理アプリを作り、Release（タグ v版）を作る。
 # きっかけ：main に release-notes/版.md を新しく足して push したとき（その版の Release がまだ無ければ作る）。
 #           Actions の画面の「Run workflow」に版を入れても動く。v で始まるタグの push でも動く。
@@ -21,6 +25,10 @@ permissions:
 env:
   APKTOOL_URL: https://github.com/iBotPeaches/Apktool/releases/download/v2.10.0/apktool_2.10.0.jar
   APKTOOL_SHA256: c0350abbab5314248dfe2ee0c907def4edd14f6faef1f5d372d3d4abd28f0431
+  # The key of the 1.1.15-en1 manager. Android only updates an app in place when the key stays the same,
+  # so the build stops if the APK carries any other certificate.
+  FFLMOD_KEY_ALIAS: androiddebugkey
+  MANAGER_CERT_SHA256: b621e54c28b0c1cdd7433149afb179accea87f326204578377fc279e4ffa45d7
 
 jobs:
   release:
@@ -33,16 +41,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BEFORE: ${{ github.event.before }}
+          INPUT: ${{ github.event.inputs.version }}
         run: |
-          if [ -n "${{ github.event.inputs.version }}" ]; then
-            V="${{ github.event.inputs.version }}"
+          SRC=$(sed -n 's/^#define FFLMOD_VERSION "\(.*\)"$/\1/p' src/fflmod.c)
+          if [ -n "$INPUT" ]; then
+            V="$INPUT"
           elif [ "$GITHUB_REF_TYPE" = tag ]; then
             V="${GITHUB_REF_NAME#v}"
           else
-            # この push で新しく足された release-notes/版.md（1つだけ）
-            V=$(git diff --name-only --diff-filter=A "$BEFORE" "$GITHUB_SHA" -- release-notes/ | sed -n 's|^release-notes/\(.*\)\.md$|\1|p' | tail -1)
-            if [ -z "$V" ]; then echo "新しい版の説明文はない。Release は作らない"; exit 0; fi
+            # この push で、ソースの版の release-notes/版.md が新しく足されたときだけ
+            V=$(git diff --name-only --diff-filter=A "$BEFORE" "$GITHUB_SHA" -- release-notes/ | sed -n 's|^release-notes/\(.*\)\.md$|\1|p' | grep -Fx -- "$SRC" || true)
+            if [ -z "$V" ]; then echo "No new notes for $SRC: no release"; exit 0; fi
           fi
+          [ "$V" = "$SRC" ] || { echo "Version $V does not match FFLMOD_VERSION $SRC"; exit 1; }
+          grep -q "versionName = \"$V\"" manager/app/build.gradle.kts || { echo "manager versionName is not $V"; exit 1; }
           test -f "release-notes/$V.md" || { echo "release-notes/$V.md がありません"; exit 1; }
           if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$V" >/dev/null 2>&1; then
             echo "v$V の Release はもうある。作らない"; exit 0
@@ -65,6 +77,9 @@ jobs:
           clang --version | head -1
           curl -fsSL -o apktool.jar "$APKTOOL_URL"
           echo "$APKTOOL_SHA256  apktool.jar" | sha256sum -c -
+      - name: Test
+        if: env.VERSION != ''
+        run: sh tests/run.sh
       - name: 差分一式を作る
         if: env.VERSION != ''
         run: |
@@ -83,6 +98,9 @@ jobs:
           echo "$KEYSTORE_B64" | base64 -d > "$FFLMOD_KEYSTORE"
           gradle :app:assembleRelease --no-daemon --stacktrace
           rm -f "$FFLMOD_KEYSTORE"
+          SIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          CERT=$("$SIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk | sed -n 's/^.*certificate SHA-256 digest: //p' | head -1)
+          [ "$CERT" = "$MANAGER_CERT_SHA256" ] || { echo "The manager is signed with $CERT, not with the key of earlier releases. Installed managers could not be updated."; exit 1; }
       - name: Release を作る
         if: env.VERSION != ''
         env:
@@ -90,6 +108,6 @@ jobs:
         run: |
           cp manager/app/build/outputs/apk/release/app-release.apk dist/fflmod-manager.apk
           PRE=""
-          case "$VERSION" in *-*) PRE="--prerelease"; TITLE="fflmod $VERSION（試験版）" ;; *) TITLE="fflmod $VERSION" ;; esac
+          case "$VERSION" in *-*) PRE="--prerelease"; TITLE="FFLmod English $VERSION (preview)" ;; *) TITLE="FFLmod English $VERSION" ;; esac
           gh release create "v$VERSION" --target "$GITHUB_SHA" $PRE --title "$TITLE" --notes-file "release-notes/$VERSION.md" \
             dist/files.json dist/fflmod.dex dist/libfflmod.so dist/fflmod-manager.apk

@@ -71,6 +71,7 @@ class MainActivity : Activity() {
         root.addView(log, lp())
         setContentView(ScrollView(this).apply { addView(root) })
         Release.includePre = Store.testing(this)
+        Release.findBundled(assets)
         Installer.listener = { r -> main.post { onInstallResult(r) } }
     }
 

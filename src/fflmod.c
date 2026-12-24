@@ -44,7 +44,7 @@ static void plog(int prio, const char *fmt, ...) __attribute__((format(printf, 2
 #define PROT_WRITE 2
 
 /* 版。公開に向けて 1.0 の系統にそろえた（1.0-pre1・1.0-pre2 は開発時の v4.07 と同じ中身。1.0-pre3 から本当のワイド表示） */
-#define FFLMOD_VERSION "1.1.15-en1"
+#define FFLMOD_VERSION "1.1.38-en1"
 static int g_curMap = -1;
 static void slow_magic_apply(void);     /* v3.32t: LoadMap で読み込み中のマップ番号 */
 
@@ -949,14 +949,29 @@ static void cursor_tick(void)
 
     const Cand *cur = 0;
 
+    /* 1.1.19: マス目の一覧が持っている「選ばれているマス」（JobsMenuListControl +0xf8。作りたては 0、
+       ゲームが記憶の位置を決めると SetFirstSelectID がそこへ書く。画面に出るゲームのカーソルの位置）。
+       SetFirstSelectID を聞いて1回だけ渡す first_sel が外れても、ここから読めば必ず合う */
+#define GAME_SEL(cc) do { \
+        const Cand *gs_ = (cc); \
+        if (gs_ && gs_->list == 1 && gs_->sub >= 0) { \
+            int sel_ = RD(int, gs_->item, 0xf8); \
+            if (sel_ >= 0 && sel_ != gs_->sub) \
+                for (int k_ = 0; k_ < n; k_++) \
+                    if (c[k_].item == gs_->item && c[k_].sub == sel_) { (cc) = &c[k_]; break; } \
+        } \
+    } while (0)
+
     /* 戦闘コマンド欄の中身（＝誰の番か）が変わったら、「たたかう」に戻す。
        中身は各マスの文字列ポインタから作った指紋で見分ける */
     {
         int bigCnt = 0;
         const Cand *big = biggest_list_first(c, n, 0, &bigCnt);
         unsigned sig = (big && bigCnt >= 3) ? big->sig : 0;
-        if (sig && sig != g_cmdSig)
+        if (sig && sig != g_cmdSig) {
             cur = first_sel(c, n, big);  /* コマンド欄が出た／中身が変わった（記憶の設定なら前回のコマンドから） */
+            GAME_SEL(cur);
+        }
         g_cmdSig = sig;
     }
 
@@ -1143,6 +1158,59 @@ static void cursor_tick(void)
         }
     }
 
+    /* 1.1.17: アイテム画面（MenuClass::ItemFunc、品物のボタンはスクロール欄の中）。
+       1.1.18: ボタンの番号は 20000＋見えている枠の番号。持ち物の位置は、それに「1行の数（mc+0xbfc）×送った行数」を足したもの
+       （MoveWidget が押されたボタンの番号に同じ足し算をしている）。
+       カーソルが乗っていた品物（番号）を覚え、一覧が出直したら（開いたとき・相手の選択から戻ったとき）その品物へ戻す。
+       見えていなければ欄を送り、ゲームの選択（mc+0x28）も合わせる。持っていなければ先頭のまま。覚えるのは起動中だけ */
+    {
+        static unsigned itSeen;
+        static int itMem, itWant, itWait;
+        int itemCtx = s_scrKey - 0x3fe0c0 < 4504;
+        void *mc = 0;
+        for (int i = 0; i < n; i++)
+            if (c[i].list == 2 && (unsigned)((c[i].id & 0xffff) - 20000) < 64 && (RD(int, c[i].item, 0x14) & 8)) { mc = c[i].widget; break; }
+        int cols = mc ? RD(int, mc, 0xbfc) : 0;
+        void *game = mc && itemCtx ? game_inst() : 0;
+        int *bag = game ? (int *)RDP(game, 0x25340) : 0;   /* GameClass: 持ち物の一覧 */
+        if (!bag || cols < 1 || cols > 8 || RD(int, mc, 0xbf4) <= 0 || RD(int, mc, 0x40) != 0 || RD(int, mc, 0x2bc) != 0) {
+            itWant = 0;
+        } else {
+            if (g_frame - itSeen > 2 && itMem) {
+                int pos = -1;
+                for (int k = 0; k < 640 && bag[k]; k++) if (bag[k] == itMem) { pos = k; break; }
+                int e4 = RD(int, mc, 0xbe4), cnt = RD(int, mc, 0xbe8), f4 = RD(int, mc, 0xbf4), f8 = RD(int, mc, 0xbf8);
+                if (pos >= 0 && f4 > 0) {
+                    int top = (pos / cols) * f4, max = f4 * cnt - f8;
+                    if (max < 0) max = 0;
+                    if (top < e4 || top + f4 > e4 + f8) {
+                        int nv = top - ((f8 / f4 - 1) / 2) * f4;
+                        if (nv > max) nv = max;
+                        if (nv < 0) nv = 0;
+                        *(volatile int *)((uintptr_t)mc + 0xbe4) = nv;
+                        *(volatile float *)((uintptr_t)mc + 0xc08) = 0.0f;
+                    }
+                    *(volatile int *)((uintptr_t)mc + 0x28) = pos;
+                    itWant = pos + 1; itWait = 0;
+                }
+            }
+            itSeen = g_frame;
+            int base = cols * (RD(int, mc, 0xbe4) / RD(int, mc, 0xbf4));   /* いちばん上の枠の、持ち物の位置 */
+            if (itWant) {
+                const Cand *t = 0;
+                for (int i = 0; i < n; i++)
+                    if (c[i].list == 2 && c[i].widget == mc && (RD(int, c[i].item, 0x14) & 8) &&
+                        (c[i].id & 0xffff) - 20000 + base == itWant - 1) { t = &c[i]; break; }
+                if (t) { cur = t; itWant = 0; }
+                else if (++itWait > 15) itWant = 0;
+            }
+            if (!itWant && cur && cur->list == 2 && cur->widget == mc && (RD(int, cur->item, 0x14) & 8)) {
+                unsigned pos = (unsigned)((cur->id & 0xffff) - 20000 + base);
+                if (pos < 640 && bag[pos]) itMem = bag[pos];
+            }
+        }
+    }
+
     /* v3.21: セーブ画面（ファイルの枠＝ボタン 20000+ の横長の行、削除 401）。
        入ったときは、ゲームの指のファイルから始める。
        DrawSaveSlot は GameClass+0x4e0f0 と枠の番号が同じときに指を描き、
@@ -1195,6 +1263,19 @@ static void cursor_tick(void)
         if (t) { cur = t; g_jobWant = 0; g_jobWantWait = 0; }
         else if (++g_jobWantWait > 15) { g_jobWant = 0; g_jobWantWait = 0; }
     }
+    /* 1.1.19: カーソルが別のマス目の一覧へ置かれた（方向キーで入ったのではなく、画面が変わって置き直された）：
+       ゲームのカーソルと同じマスへ。戦闘の技の一覧で、ゲームは記憶の位置にいるのに汎用カーソルだけ左上へ戻ることがあった */
+    if (cur->list == 1 && cur->item != g_curC.item) {
+        const Cand *was = cur;
+        GAME_SEL(cur);
+        static unsigned selLog;
+        if (g_frame - selLog > 10) {
+            selLog = g_frame;
+            LOGI("cur: list %d cells -> %d (placed %d, game %d, new %d sig %x)", RD(int, cur->item, 0xc0), cur->sub, was->sub,
+                 RD(int, cur->item, 0xf8), newW != 0, g_cmdSig);
+        }
+    }
+#undef GAME_SEL
     static const int dirs[4] = { K_UP, K_DOWN, K_LEFT, K_RIGHT };
     for (int i = 0; i < 4; i++) {
         if (g_rep & dirs[i]) {
@@ -1532,12 +1613,16 @@ static void add_arrow_touch(void *mc)
     if (i + 2 < 32) *(int *)(t + (i + 2) * 0x18) = 0;
 }
 
-static int g_boostPage;             /* 1 = コンフィグの4ページ目を出している（ゲームのページは 2） */
+static int g_boostPage;             /* 1 = 追加したページを出している（ゲームのページは 2）。1.1.17: タブ3が追加したページ、タブ4がもともとの3ページ目 */
 static void hook_RW(void *mc, int a, int b)
 {
-    if (g_boostPage) {   /* 1〜3 のタブを押したとき、ゲームの ConfigFunc がここを呼ぶ。決定の番号は ResetWidget の中で消えるので、その前に見る */
+    {   /* 1〜3 のタブを押したとき、ゲームの ConfigFunc がここを呼ぶ。決定の番号は ResetWidget の中で消えるので、その前に見る */
         void *w = RDP(mc, 0xc20);
-        if (w && RD(int, w, 0x40) == 1) { int id = RD(int, w, 0x44); if (id >= 0x18d && id <= 0x18f) g_boostPage = 0; }
+        if (w && RD(int, w, 0x40) == 1) {
+            int id = RD(int, w, 0x44);
+            if (id == 0x18d || id == 0x18e) g_boostPage = 0;
+            else if (id == 0x18f) g_boostPage = 1;
+        }
     }
     g_origRW(mc, a, b);
     void *game = game_inst();
@@ -1706,12 +1791,15 @@ static int bench_in_party(void *game, int id, int except)
 #define MC_FORMWIDGET 0xc10           /* 編成の一覧の部品 */
 static int form_tap(void *mc);
 static void form_after(void *mc);
+static void rest_form(void *mc, int trig);
 static void hook_Form(void *mc)
 {
+    int trig = g_benchTrig;           /* 1.1.20: L2/R2（[ ] \）はカーソルの枠の「戦闘に出す／出さない」の切り替え */
     g_benchTrig = 0;                  /* v4.02: L2/R2 で回す入れ替えはやめた */
     form_tap(mc);
     g_origForm(mc);
     form_after(mc);
+    rest_form(mc, trig);
 }
 
 /* ---------- ジョブポイントの調整（v2.20b） ----------
@@ -1864,6 +1952,227 @@ static int bit_set(u8 *b, int i, int on)
     return was != on;
 }
 
+/* ---------- 1.1.23: 終章・前編の世界の色（黄昏・光・闇） ----------
+   終章・前編（章11）の地図は、黄昏用の色の素材（mc0_2 など）と、戦闘背景の色違い 2 で作られている。
+   飛空艇の甲板に置く次元のほころび（下の world_rift）で選んだ姿に合わせ、地図を読むたびに見出しを書き換える：
+   ・素材の番号（黄昏用 → 並びが同じ光用・闇用。使うタイルがそろうことは作る前に全マップで確かめた）
+   ・ワールドマップの空の絵の色違い（2 → 0/1）と、流れる雲（01 03 00）
+   ・曲（見出しの bgm と、台本の命令 0x35。黄昏の世界 23 → 光 21／闇 22、終章の町 17 → 元の章の町の曲）
+   ・戦闘背景の色違い（見出しの 2 → 0/1。共通イベント 0x0106 が戦闘背景を決めるときだけ読む）
+   ファルガバード城・次元のほころびのダンジョンは元の色の素材がないので触らない。
+   選んだ姿は、バルバラ（キャラ9）の使わない技の印（扇の舞 135＝光、剣の舞 136＝闇）としてセーブに残す */
+#include "world_tab.h"
+#define WORLD_MEMBER   9
+#define WORLD_BIT_L    135
+#define WORLD_BIT_D    136
+static int g_sjis;
+/* 1.1.25: 終章・前編で入る個別の場所の多くは、元の章（0〜10）のファイルに黄昏用のコピーとして入っている
+   （出入口が章の番号を書き換えて行き来する）。そのあいだも姿を効かせるため、章 0〜10 でも
+   「黄昏の章を終えた」印（命令 FLAG の組5 の 10 番＝GameClass+0x1a174 の bit10。出入口の出現条件と同じ印）が
+   立っていれば終章の中として扱う */
+#define G_FLAG5        0x1a174
+static int world_in_final(void *game)
+{
+    if (!game) return 0;
+    int ch = RD(int, game, G_CHAPTER);
+    if (ch == 11) return 1;
+    return ch >= 0 && ch <= 10 && ((RD(unsigned, game, G_FLAG5) >> 10) & 1);
+}
+static int world_mode(void *game)
+{
+    if (!world_in_final(game)) return 0;
+    u8 *m = member_at(game, WORLD_MEMBER) + MS_MAGIC;
+    return bit_get(m, WORLD_BIT_L) ? 1 : bit_get(m, WORLD_BIT_D) ? 2 : 0;
+}
+static void world_set(void *game, int mode)
+{
+    u8 *m = member_at(game, WORLD_MEMBER) + MS_MAGIC;
+    bit_set(m, WORLD_BIT_L, mode == 1);
+    bit_set(m, WORLD_BIT_D, mode == 2);
+}
+/* 章11 の地図のうち触らないもの */
+static int world_skip(int map)
+{
+    return map == 1100 || (map >= 1000 && map <= 1003) || (map >= 1200 && map <= 1203) ||
+           (map >= 1400 && map <= 1403) || map == 1604 || map == 1605;
+}
+/* 曲の番号。mode 1=光 2=闇 */
+static int world_bgm(int ch, int map, int v, int mode)
+{
+    if (ch != 11) {
+        if (v == 23) return mode == 1 ? 21 : 22;
+        if (v == 17) {                              /* 黄昏用のコピーの町 → 元の章の町の曲 */
+            if (ch == 5 && map == 310) return 11;                                   /* ドワーフの集落アウレ */
+            if (ch == 7 && (map == 380 || map == 381)) return 18;                   /* 歓楽街ガーデンガーデン */
+            if (ch == 8 && (map == 510 || map == 610 || map == 611 || map == 619)) return 18;   /* 港町バース */
+            if (ch == 9 && map == 510) return 20;                                   /* マタギの村 */
+        }
+        return v;
+    }
+    if (world_skip(map)) return v;
+    if (v == 23) {
+        if (map == 1800) return 19;                 /* 飛竜のすみか */
+        if (map == 1500) return 18;                 /* ガーデンガーデン */
+        return mode == 1 ? 21 : 22;                 /* 光の世界／闇の世界 */
+    }
+    if (v == 17) {
+        if (map == 2000 || map == 2100 || map == 2110) return 17;   /* ブルトガングの町・ハルモニアの村は元の章も 17 */
+        if ((map >= 400 && map <= 402) || map == 1300) return 19;   /* ミシディア・天空樹 */
+        if (map == 2300) return 20;                 /* ハガクレの里 */
+        return 18;
+    }
+    return v;
+}
+/* 素材の番号（a, b）を書き換える。変えたら 1。
+   1.1.25: 元の章のファイルにあるコピー（151 地図）が使う黄昏用の色も足した。使うタイルが行き先の素材に
+   そろうことは全地図で確かめてある。32_2・49_2（グルグ火山・灼熱の洞窟）は溶岩の色なので触らない */
+static int world_chip(unsigned char *c, int mode)
+{
+    int a = (signed char)c[0], b = c[1], na = a, nb = b, d = mode == 2;
+    if      (b == 2 && (a == 0 || a == 1 || a == 2 || a == 5 || a == 9 || a == 12 || a == 44 ||
+                        a == 50 || a == 51 || a == 52 || a == 54)) nb = d;
+    else if (a == 70) { na = 13; nb = d ? 1 : (b == 1 ? 2 : 0); }
+    else if (a == 71 && b == 0) { na = 14; nb = d; }
+    else if (a == 13 && b == 3) nb = d;
+    else if (a == 25 && b == 3) nb = d ? 0 : 1;
+    else if (a == 38 && b == 3) nb = d;
+    else if (a == 33 && b == 3) nb = 0;
+    else if (a == 67 && b == 0) { na = 2; nb = d; }
+    else if (a == 65 && b == 2) { na = 55; nb = d; }
+    else if (a == 74 && b == 0) { na = 24; nb = d ? 0 : 1; }
+    else if (a == 64 && b == 1) { na = 59; nb = 0; }
+    else if (a == 73 && b == 0) { na = 44; nb = d; }
+    else if (a == 72 && b == 0) { na = 50; nb = d; }
+    else if ((a == 15 || a == 16 || a == 26 || a == 27 || a == 28 || a == 29 || a == 30 || a == 58) && b == 1) nb = 0;
+    if (na == a && nb == b) return 0;
+    c[0] = (unsigned char)na; c[1] = (unsigned char)nb;
+    return 1;
+}
+/* 1.1.29: 元の章の地図に戻した場所（下の k_worldPlace）の素材。元の章の色のままなので、姿と逆の世界の場所だけ替える。
+   闇の姿：光の世界の町・城の外まわり（2・5・11・12・14 の 0、13 の 0・2）→ 闇用の 1。24・25 は 1 が光、0 が闇。
+   光の姿：アルフヘイム（レンジャー編）の 24・25 の 0 → 光用の 1。使うタイルがそろうことは確かめてある */
+static int world_is_place(int ch, int map);
+static int world_place_chip(unsigned char *c, int mode, int ch)
+{
+    int a = (signed char)c[0], b = c[1], nb = b;
+    if (mode == 2) {
+        if ((a == 2 || a == 5 || a == 11 || a == 12 || a == 14) && b == 0) nb = 1;
+        else if (a == 13 && (b == 0 || b == 2)) nb = 1;
+        else if (a == 9 && b == 0 && ch == 2) nb = 1;           /* 1.1.36: ディスト（竜騎士編）のまわりの森と山 */
+        else if ((a == 24 || a == 25) && b == 1 && ch != 3) nb = 0;
+    } else if (mode == 1) {
+        if ((a == 24 || a == 25) && b == 0 && ch == 3) nb = 1;
+    }
+    if (nb == b) return 0;
+    c[1] = (unsigned char)nb;
+    return 1;
+}
+/* 1.1.26: 元の章のファイルにある建物の中などは、入った瞬間の台本が「終章なら 17（廃墟の曲）を流す」と命令する
+   （全章で 119 か所。見出しの曲は元の章のまま）。台本の 17・23 は、見出しが 17・23 でない地図では見出しの曲に戻す */
+static int g_worldHdrKey = -1, g_worldHdrBgm = -1;
+static int world_bgm_script(int ch, int map, int v, int mode)
+{
+    if (ch != 11 && (v == 17 || v == 23) && g_worldHdrKey == ((ch << 16) | (map & 0xffff)) &&
+        g_worldHdrBgm > 0 && g_worldHdrBgm != 17 && g_worldHdrBgm != 23)
+        return g_worldHdrBgm;
+    return world_bgm(ch, map, v, mode);
+}
+/* LoadMapInfo に渡る地図の見出し（d＝幅の4バイト前）を書き換える */
+static void world_map_patch(unsigned char *d)
+{
+    void *game = game_inst();
+    int mode = world_mode(game);
+    if (!mode) return;
+    int wch = RD(int, game, G_CHAPTER);
+    if (g_worldHdrKey != ((wch << 16) | (g_curMap & 0xffff))) {     /* 書き換える前の、地図の見出しの曲 */
+        g_worldHdrKey = (wch << 16) | (g_curMap & 0xffff);
+        g_worldHdrBgm = d[14];
+    }
+    if (wch == 11 && world_skip(g_curMap)) return;
+    int W = (d[4] << 8) | d[5], H = (d[6] << 8) | d[7], nl = d[0x15];
+    if (W <= 0 || H <= 0 || W > 512 || H > 512 || nl > 8) return;
+    unsigned char *ly = d + 0x16, *p = ly + nl * 7;
+    for (int i = 0; i < nl; i++) {
+        unsigned char *L = ly + i * 7;
+        if (!L[0]) continue;
+        p += W * H * 2;
+        if (L[2]) p += W * H;
+        if (L[1]) p += W * H;
+    }
+    int ch = 0;
+    /* 1.1.31: 地図の名前の番号そのものを替える（338 黄昏の世界 → 303 光の世界／146 闇の世界）。
+       メニュー・名前の表示・セーブに書かれる場所の名前が、どれもこの番号（field+0x5b4）を使う */
+    if (wch == 11 && d[2] == (338 >> 8) && d[3] == (338 & 0xff)) {
+        int nn = mode == 1 ? 303 : 146;
+        d[2] = (unsigned char)(nn >> 8); d[3] = (unsigned char)nn; ch++;
+    }
+    int bgm = world_bgm(wch, g_curMap, d[14], mode);
+    if (bgm != d[14]) { d[14] = (unsigned char)bgm; ch++; }
+    int cc = world_chip(p + 6, mode) + world_chip(p + 8, mode);
+    if (wch != 11 && world_is_place(wch, g_curMap)) {       /* 1.1.29: 元の章の地図に戻した場所 */
+        int pc = world_place_chip(p + 6, mode, wch) + world_place_chip(p + 8, mode, wch);
+        if (pc) {                                           /* 戦闘背景：色違いが 0＝光・1＝闇 の種類だけ合わせる */
+            for (int k = 0; k < 2; k++) {
+                int id = d[16 + k];
+                if ((id == 0 || id == 8 || id == 11 || id == 12 || id == 15) && d[18 + k] <= 1) d[18 + k] = (unsigned char)(mode - 1);
+            }
+            ch += pc;
+        }
+    }
+    ch += cc;
+    if (wch == 11 || cc) {                          /* 元の章の地図は、色を変えたものだけ戦闘背景も合わせる */
+        if (d[18] == 2) { d[18] = (unsigned char)(mode - 1); ch++; }
+        if (d[19] == 2) { d[19] = (unsigned char)(mode - 1); ch++; }
+    }
+    if (wch == 11 && g_curMap == 1 && W == 255 && H == 250) {
+        if (p[10] == 1 && p[11] == 2 && p[12] == 2) { p[12] = (unsigned char)(mode - 1); ch++; }   /* 空の絵 */
+        if (p[13] == 0) { p[13] = 1; p[14] = 3; p[15] = 0; ch++; }                                 /* 流れる雲 */
+    }
+    static int lastMap = -1, lastMode = -1, lastCh = -1;
+    if (ch && (lastMap != g_curMap || lastMode != mode || lastCh != wch)) {
+        lastMap = g_curMap; lastMode = mode; lastCh = wch;
+        LOGI("world: map %d/%d as %s (%d fields)", wch, g_curMap, mode == 1 ? "light" : "dark", ch);
+    }
+}
+/* ハルモニアの村（地図 2100）の素材は光の色しかない。闇の姿のときだけ、ほどいた直後に作った色へ差し替える */
+static void world_pal(u8 *r)
+{
+    void *game = game_inst();
+    int mode = world_mode(game);
+    if (!mode) return;
+    unsigned h = 0x811c9dc5u;
+    for (int i = 0; i < 1024; i++) h = (h ^ r[4 + i]) * 0x01000193u;
+    const unsigned char *np = 0;
+    if (mode == 2 && RD(int, game, G_CHAPTER) == 11 && g_curMap == 2100)
+        np = h == MC15_PAL_FNV ? k_worldPal15 : h == MC16_PAL_FNV ? k_worldPal16 : 0;
+    else if (mode == 1)      /* 1.1.27: 闇の色しかない素材（ハガクレ・マタギ・ツキミの森・修練の塔の外・アウレ）を光の色に */
+        np = h == MC26_PAL_FNV ? k_worldPal26L : h == MC27_PAL_FNV ? k_worldPal27L :
+             h == MC28_PAL_FNV ? k_worldPal28L : h == MC29_PAL_FNV ? k_worldPal29L : 0;
+    if (!np && mode == 1 && RD(int, game, G_CHAPTER) == 3)      /* 1.1.30: 天空樹の中と頂上（レンジャー編の地図だけ） */
+        np = h == MC46_PAL_FNV ? k_worldPal46L : h == MC47_PAL_FNV ? k_worldPal47L : 0;
+    if (!np && mode == 1 && RD(int, game, G_CHAPTER) == 5)      /* 1.1.31: グルグ火山の外（暗黒騎士編の地図だけ） */
+        np = h == MC40_PAL_FNV ? k_worldPal40L : h == MC41_PAL_FNV ? k_worldPal41L : 0;
+    if (mode == 2 && RD(int, game, G_CHAPTER) == 11 && g_curMap == 1 && h == MC1D_PAL_FNV) {    /* 1.1.36: 墜落跡の木 */
+        u8 *idx = r + 4 + 1024;
+        for (int i = 0; i < 512 * 512; i++)
+            for (unsigned k = 0; k < sizeof(k_wreckMerge) / sizeof(k_wreckMerge[0]); k++)
+                if (idx[i] == k_wreckMerge[k][0]) { idx[i] = k_wreckMerge[k][1]; break; }
+        for (int y = 0; y < 32; y++)
+            for (int x = 0; x < 128; x++) idx[(480 + y) * 512 + x] = k_wreckTile[y * 128 + x];
+        for (int i = 0; i < 1024; i++) r[4 + i] = k_wreckPal[i];
+        LOGI("world: wreck trees recoloured");
+        return;
+    }
+    if (!np && mode == 2 && RD(int, game, G_CHAPTER) == 0)      /* 1.1.35: ルクス城・リーン城の外（闇用の素材の屋根とペナントを元の色に） */
+        np = h == MC5D_PAL_FNV ? k_worldPal5D : 0;
+    if (!np)                 /* 1.1.28: アヴァロン帝国城の外まわり（黄昏の色しかない） */
+        np = h == MC68_PAL_FNV ? (mode == 1 ? k_worldPal68L : k_worldPal68D) :
+             h == MC69_PAL_FNV ? (mode == 1 ? k_worldPal69L : k_worldPal69D) : 0;
+    if (!np) return;
+    for (int i = 0; i < 1024; i++) r[4 + i] = np[i];
+    LOGI("world: palette %08x -> %s (map %d)", h, mode == 1 ? "light" : "dark", g_curMap);
+}
+
 static int heroes_together(void *game)
 {
     if (!p_GetMemberID) return 0;
@@ -1913,6 +2222,34 @@ static void guest_tick(void)
         if (*lk & k_eqUnlockAlways[k].clear) {
             LOGI("guest: member %d equip lock %x -> %x", k_eqUnlockAlways[k].member, *lk, *lk & ~(unsigned)k_eqUnlockAlways[k].clear);
             *lk &= ~(unsigned)k_eqUnlockAlways[k].clear;
+        }
+    }
+    /* 1.1.22: イベントが4人を名指しして覚えさせる技（命令 0x0e の1人ずつの形）。ジョブの統合で反対の側がそのジョブに就いても
+       覚えないので、元の側の誰かが覚えていたら反対の側の4人にも覚えさせる（コマンドが無ければ使えない）。
+       闇の4人から光へ：必中 147、ケアルワルツ 127、剣の舞 136、かとん 67、すいとん 68、らいじん 69、エンダーク 250。
+       光の4人から闇へ：チャージ 220、バライト 240。ホーリー・メテオは 1.1.10 の形のまま */
+    {
+        static const u8 fromDark[] = { 147, 127, 136, 67, 68, 69, 250 }, fromLight[] = { 220, 240 };
+        for (int side = 0; side < 2; side++) {
+            const u8 *t = side ? fromLight : fromDark;
+            int n = side ? (int)sizeof(fromLight) : (int)sizeof(fromDark);
+            int src = side ? 0 : 4, dst = side ? 4 : 0;
+            int ch[4] = { 0, 0, 0, 0 };
+            for (int i = 0; i < n; i++) {
+                int any = 0;
+                for (int k = 0; k < 4; k++) any |= bit_get(member_at(game, src + k) + MS_MAGIC, t[i]);
+                if (!any) continue;
+                for (int k = 0; k < 4; k++) {
+                    u8 *m = member_at(game, dst + k);
+                    if ((signed char)m[0x30] != dst + k || (m[MS_SIDE] != 1 && m[MS_SIDE] != 2)) continue;
+                    ch[k] += bit_set(m + MS_MAGIC, t[i], 1);
+                }
+            }
+            for (int k = 0; k < 4; k++)
+                if (ch[k]) {
+                    refresh_member(game, member_at(game, dst + k));
+                    LOGI("skills: member %d learned %d skill(s) of the other side", dst + k, ch[k]);
+                }
         }
     }
     if (!on) return;
@@ -2153,6 +2490,7 @@ static u8 *hook_LICP(void *ba, int *fmt)
         sprite_patch(r, g_recolorModel, g_recolorChara, g_recolorSub);
     } else if (r) {
         fix_jump_tile(r);
+        world_pal(r);
     }
     return r;
 }
@@ -2341,6 +2679,7 @@ static void hook_EndBtl(void *btl)
 #define BOOST_FILE "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ffl_gp/files/fflmod_boost.txt"
 static const int k_boostRate[7] = { 0, 50, 100, 150, 200, 300, 400 };
 static int g_boost[3] = { 3, 3, 3 };
+static int g_tailAuto;              /* 1.1.17: しっぽ戦のAUTO（0=解除＝ゲーム本来、1=継続）。同じファイルの4つ目の数字 */
 static int g_boostLoaded;
 static void boost_load(void)
 {
@@ -2351,15 +2690,17 @@ static void boost_load(void)
     int n = (int)read(fd, b, sizeof(b) - 1);
     close(fd);
     int k = 0;
-    for (int i = 0; i < n && k < 3; i++) if (b[i] >= '0' && b[i] <= '6') g_boost[k++] = b[i] - '0';
+    int i = 0;
+    for (; i < n && k < 3; i++) if (b[i] >= '0' && b[i] <= '6') g_boost[k++] = b[i] - '0';
+    for (; i < n; i++) if (b[i] == '0' || b[i] == '1') { g_tailAuto = b[i] - '0'; break; }
     LOGI("boost: loaded %d %d %d", k_boostRate[g_boost[0]], k_boostRate[g_boost[1]], k_boostRate[g_boost[2]]);
 }
 static void boost_save(void)
 {
     int fd = open(BOOST_FILE, 0x241 /* O_WRONLY|O_CREAT|O_TRUNC */, 0660);
     if (fd < 0) { LOGE("boost: cannot save"); return; }
-    char b[6] = { (char)('0' + g_boost[0]), ' ', (char)('0' + g_boost[1]), ' ', (char)('0' + g_boost[2]), '\n' };
-    if (write(fd, b, 6) != 6) LOGE("boost: write failed");
+    char b[8] = { (char)('0' + g_boost[0]), ' ', (char)('0' + g_boost[1]), ' ', (char)('0' + g_boost[2]), ' ', (char)('0' + (g_tailAuto != 0)), '\n' };
+    if (write(fd, b, 8) != 8) LOGE("boost: write failed");
     close(fd);
 }
 static void reward_rate_tick(void)
@@ -2786,10 +3127,67 @@ static int forest_lottery(unsigned char *h, int cnt)
 static unsigned char *g_spBlob;
 static int g_spN;
 static unsigned char g_spHdr[0x3f];
+/* 1.1.29: 足すイベントを複数にできるよう、足す分（見出し 0x3f・行数2バイト・行）を g_exBuf に並べておく。
+   g_spBlob＝足す先の地図、g_spN＝足したあとのイベント数、g_exCnt＝足した数 */
+static unsigned char g_exBuf[2048];
+static int g_exLen, g_exCnt;
+static int ev_append(unsigned char *blob, const unsigned char *hdr, int id, const unsigned char *lines, int len, int nl)
+{
+    int evoff = be32(blob);
+    int n = blob[evoff + 4];
+    if (g_spBlob && g_spBlob != blob) { g_spBlob = 0; g_exLen = 0; g_exCnt = 0; }
+    if (n >= 250 || id > 0xff || g_exLen + 0x41 + len > (int)sizeof(g_exBuf)) return 0;
+    unsigned char *o = g_exBuf + g_exLen;
+    for (int k = 0; k < 0x3f; k++) o[k] = hdr[k];
+    o[0] = 0; o[1] = (u8)id;
+    o[0x3f] = (u8)(nl >> 8); o[0x40] = (u8)nl;
+    for (int k = 0; k < len; k++) o[0x41 + k] = lines[k];
+    g_exLen += 0x41 + len; g_exCnt++;
+    blob[evoff + 4] = (u8)(n + 1);
+    g_spBlob = blob; g_spN = n + 1;
+    return 1;
+}
+/* 「地図に入ったとき1回だけ動く」イベントを足す。使われていない組0 の 100 番の印が下りている間だけ現れ、動いたら印を立てる。
+   この印は地図を読み直しても下りないので、LoadMap のたびにこちらで下ろす（hook_LoadMap）。
+   lines＝先に実行する行（長さ付き）、nl＝その行数。あとに「印を立てる」「終わり」の2行が付く */
+#define EV_ONCE_FLAG 100
+static int ev_append_once(unsigned char *blob, int id, const unsigned char *lines, int len, int nl)
+{
+    static const unsigned char k_onceHdr[0x3f] = { 0, 0, 0, 0, 1, 1, 0, 1, 4, 1, 0, 0, EV_ONCE_FLAG, 0 };
+    static const unsigned char k_tail[] = { 0x08, 0x04, 0x00, 0x00, 0x00, 0x00, EV_ONCE_FLAG, 0x00, 0x01, 0x01, 0x57 };
+    unsigned char ln[64];
+    if (len + (int)sizeof(k_tail) > (int)sizeof(ln)) return 0;
+    for (int k = 0; k < len; k++) ln[k] = lines[k];
+    for (unsigned k = 0; k < sizeof(k_tail); k++) ln[len + k] = k_tail[k];
+    return ev_append(blob, k_onceHdr, id, ln, len + sizeof(k_tail), nl + 2);
+}
+/* 足す前からあるイベントをたどり、いちばん大きい番号を返す（壊れていたら -1）。at(x,y) にイベントがあれば *taken=1 */
+static int ev_maxid(unsigned char *blob, int x, int y, int *taken)
+{
+    int evoff = be32(blob);
+    if (evoff < 0x20 || evoff > 0x200000) return -1;
+    int n = blob[evoff + 4] - ((g_spBlob == blob) ? g_exCnt : 0);
+    if (n < 1 || n > 250) return -1;
+    unsigned char *p = blob + evoff + 5;
+    int maxid = 0;
+    if (taken) *taken = 0;
+    for (int i = 0; i < n; i++) {
+        int cnt = be16(p + 0x3f);
+        if (cnt > 2000) return -1;
+        if (taken && p[2] == x && p[3] == y) *taken = 1;
+        unsigned char *q = p + 0x41;
+        for (int k = 0; k < cnt; k++) q += 1 + q[0];
+        if (be16(p) > maxid) maxid = be16(p);
+        p = q;
+    }
+    if ((p - (blob + evoff + 5)) + 0x41 + 4096 > 65536) return -1;
+    return maxid + ((g_spBlob == blob) ? g_exCnt : 0);
+}
 static int sp_is_light(const unsigned char *h) { return be16(h + 0x2b) == 85 && h[0x29] == 2 && h[0x2a] == 2; }
 static void savept_prepare(unsigned char *blob)
 {
     g_spBlob = 0; g_spN = 0;
+    g_exLen = 0; g_exCnt = 0;
     int evoff = be32(blob);
     if (evoff < 0x20 || evoff > 0x200000) return;
     int n = blob[evoff + 4];
@@ -2821,8 +3219,693 @@ static void savept_prepare(unsigned char *blob)
     g_spHdr[0x29] = 2; g_spHdr[0x2a] = 2;     /* アニメ2（薄い光） */
     g_spHdr[0x33] = 0; g_spHdr[0x36] = 1;     /* 描く順番0・向き1 */
     tgt[0x33] = 0;                            /* 元のセーブの場所も描く順番0（キャラの後ろ） */
-    blob[evoff + 4] = (u8)(n + 1);
-    g_spBlob = blob; g_spN = n + 1;
+    ev_append(blob, g_spHdr, maxid + 1, 0, 0, 0);
+}
+
+/* 1.1.23: 終章・前編の飛空艇に、次元のほころび（絵99・アニメ 10 03 03、ディスト北の森のものと同じ見出し）を1つ足す。
+   1.1.24: 場所を甲板から船の中（章11 地図 501）へ移した。右の真鍮の管の端のすぐ下 (14,6)（空いた床）。
+   話しかけると台本1行が作業値30に 0x5a17 を入れ、world_tick がそれを見て問いかけ（GameClass::StartDialog）を出す。
+   足し方はセーブポイントの光と同じ（LoadMapInfo の時点でイベント数を増やし、LoadEventData で最後に書き足す） */
+#define WORLD_RIFT_X    14
+#define WORLD_RIFT_Y    6
+#define WORLD_WORK      30
+#define WORLD_MAGIC     0x5a17
+static const unsigned char k_riftHdr[0x3f] = {
+    0x00, 0x00, WORLD_RIFT_X, WORLD_RIFT_Y, 0x01, 0x01, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x03, 0x03, 0x00, 0x63, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x02, 0x02, 0x00, 0x02, 0x02, 0x02, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00 };
+/* 1.1.25: 聞き方をゲームの台本の命令にした（カーポのほころび＝章4 地図300 のイベント 0x1c と同じ流れ）。
+   メッセージ → 選択肢（今と違う2つの姿・やめる）→ 作業値30に 0x5a17+枠 → 効果音・ほころびの光・渦・主人公が消える
+   → 同じ地図の同じ場所へ移動（共通イベント 0x0104）。文は GetMessageData のフックが番号 0x7f00〜0x7f02 に返す。
+   @ はこのイベント自身の番号で、world_rift_prepare が埋める */
+#define WORLD_MSG      0x7f00
+#define WORLD_LAND_X   14
+#define WORLD_LAND_Y   7
+#define RIFT_SET(n)    0x11, 0x03, 0x0a, 0x00, 0x00, 0x02, 0x00, WORLD_WORK, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, \
+                       0x00, 0x00, ((WORLD_MAGIC + (n)) >> 8) & 0xff, (WORLD_MAGIC + (n)) & 0xff
+#define RIFT_ALPHA(v)  0x08, 0x7a, 0x00, 0x7d, 0x22, 0x18, 0x00, 0x80, (v)
+#define RIFT_WAIT(v)   0x03, 0x32, 0x00, (v)
+static const unsigned char k_riftLines[] = {
+    /*  0 */ 0x08, 0x00, WORLD_MSG >> 8, 0x00, 0x00, 0x00, 0x00, 0x70, 0x00,
+    /*  1 */ 0x0f, 0x3c, 0x03, 0x03, WORLD_MSG >> 8, 0x01, 0x00, 3, WORLD_MSG >> 8, 0x02, 0x00, 6, 0x00, 0x14, 0x00, 30,
+    /*  2 */ 0x01, 0x57,
+    /*  3 */ 0x01, 0x31,
+    /*  4 */ RIFT_SET(1),
+    /*  5 */ 0x03, 0x3f, 0x00, 8,
+    /*  6 */ 0x01, 0x31,
+    /*  7 */ RIFT_SET(2),
+    /*  8 */ 0x04, 0x36, 0x00, 0x00, 0x1a,
+    /*  9 */ RIFT_WAIT(0x28),
+    /* 10 */ 0x0c, 0x27, 0x06, 0x00, 0x00, 0x00, 0x00, 0x0c, 0x01, 0x01, '@', 0x00, 0x00,
+    /* 11 */ 0x04, 0x36, 0x00, 0x00, 0xb9,
+    /* 12 */ 0x11, 0x25, 0x04, 0x17, 0x01, 0x00, 0x00, 0x00, 0x00, '@', 0x00, 0x00, 0x00, 0x00, '@', 0x00, 0x00, 0x0e,
+    /* 13 */ RIFT_WAIT(0x0a),
+    /* 14 */ 0x03, 0x21, '@', 0x00,
+    /* 15 */ 0x0c, 0x27, 0x06, 0x00, 0x00, 0x00, 0x00, 0x10, 0x01, 0x01, 0x7d, 0x01, 0x00,
+    /* 16 */ RIFT_WAIT(0x04),
+    /* 17 */ RIFT_ALPHA(8),
+    /* 18 */ RIFT_WAIT(0x02),
+    /* 19 */ RIFT_ALPHA(6),
+    /* 20 */ RIFT_WAIT(0x02),
+    /* 21 */ RIFT_ALPHA(4),
+    /* 22 */ RIFT_WAIT(0x02),
+    /* 23 */ RIFT_ALPHA(2),
+    /* 24 */ RIFT_WAIT(0x02),
+    /* 25 */ 0x03, 0x21, 0x7d, 0x00,
+    /* 26 */ RIFT_WAIT(0x14),
+    /* 27 */ 0x39, 0x6b, 0x02, 0x09, 0x00, 0x00, 0x00, 0x00, 501 >> 8, 501 & 0xff,
+             0x00, 0x01, 0x00, 0x00, 0x00, 0x00,  0x00, 0x02, 0x00, 0x00, 0x00, WORLD_LAND_X,
+             0x00, 0x03, 0x00, 0x00, 0x00, WORLD_LAND_Y,  0x00, 0x04, 0x00, 0x00, 0x00, 0x01,
+             0x00, 0x05, 0x00, 0x00, 0x00, 0x00,  0x00, 0x06, 0x00, 0x00, 0x00, 0x00,
+             0x00, 0x07, 0x00, 0x00, 0x00, 0x01,  0x00, 0x08, 0x00, 0x00, 0x00, 0x00,
+    /* 28 */ 0x07, 0x66, 0x01, 0x00, 0x01, 0x04, 0x00, 0x00,
+    /* 29 */ 0x01, 0x57,
+    /* 30 */ 0x01, 0x31,
+    /* 31 */ 0x01, 0x57 };
+#define RIFT_NLINES 32
+static unsigned char g_riftLines[sizeof(k_riftLines)];
+/* g_spLines＝足すイベントの台本（長さつきの行の並び）。無ければ 0 行 */
+static void world_rift_prepare(unsigned char *blob)
+{
+    void *game = game_inst();
+    if (g_spBlob || !game || RD(int, game, G_CHAPTER) != 11) return;
+    if (g_curMap != 501) return;
+    int evoff = be32(blob);
+    if (evoff < 0x20 || evoff > 0x200000) return;
+    int n = blob[evoff + 4];
+    if (n < 1 || n > 250) return;
+    unsigned char *p = blob + evoff + 5;
+    int maxid = 0;
+    for (int i = 0; i < n; i++) {
+        int cnt = be16(p + 0x3f);
+        if (cnt > 2000) return;
+        if (p[2] == WORLD_RIFT_X && p[3] == WORLD_RIFT_Y) { LOGE("world: cabin %d tile is taken, rift not added", g_curMap); return; }
+        unsigned char *q = p + 0x41;
+        for (int k = 0; k < cnt; k++) q += 1 + q[0];
+        if (be16(p) > maxid) maxid = be16(p);
+        p = q;
+    }
+    if (maxid >= 0xff) return;
+    if ((p - (blob + evoff + 5)) + 0x41 + 4096 > (long)sizeof(g_evbuf)) return;
+    for (int k = 0; k < 0x3f; k++) g_spHdr[k] = k_riftHdr[k];
+    g_spHdr[0] = 0; g_spHdr[1] = (u8)(maxid + 1);
+    {   /* 行をたどり、自分の番号を入れる場所（'@'）だけ書き換える。'@'(0x40) は台本のほかの値には出てこない */
+        int off = 0, ln = 0;
+        for (unsigned k = 0; k < sizeof(k_riftLines); k++) g_riftLines[k] = k_riftLines[k];
+        while (off < (int)sizeof(k_riftLines)) {
+            int len = k_riftLines[off];
+            if (ln == 10 || ln == 12 || ln == 14)
+                for (int k = 1; k <= len; k++) if (k_riftLines[off + k] == '@') g_riftLines[off + k] = (u8)(maxid + 1);
+            off += 1 + len; ln++;
+        }
+        if (off != (int)sizeof(k_riftLines) || ln != RIFT_NLINES) { LOGE("world: rift script is broken (%d lines, %d bytes)", ln, off); return; }
+    }
+    if (maxid + 2 > 0xff) return;
+    if (!ev_append(blob, g_spHdr, maxid + 1, g_riftLines, sizeof(g_riftLines), RIFT_NLINES)) return;
+    {   /* 1.1.29: もともとのほころびは、地図に入った瞬間のイベントが「16ドット上へずらす」（23 番号 ff f0）を受けている。
+           同じことをする起動イベント（入ったとき1回。使われていない組0 の 100 番の印で1回きりにする）を足す */
+        unsigned char ln[] = { 0x04, 0x23, (u8)(maxid + 1), 0xff, 0xf0 };
+        ev_append_once(blob, maxid + 2, ln, sizeof(ln), 1);
+    }
+    LOGI("world: rift added to cabin %d as event %d", g_curMap, maxid + 1);
+}
+
+/* ---------- 1.1.29: 終章・前編で空き地になった場所を、元の章の地図に戻す ----------
+   終章・前編の世界地図から入ると跡地の小さな地図（章11 の 800 番台など）へ行く9か所を、光・闇の姿のときだけ
+   元の章の地図へ送る。FieldClass::LoadMap は「行き先の章」（field+0xe464）が今の章と違えば章を切り替え、
+   GameClass::LoadStoryGameData がその章の記録（旗の組）に切り替えるので、宝箱や住人は元の章を終えたときのままになる。
+   ・入るとき：LoadMap の行き先（章11 の跡地）を、元の章の世界地図の入り口と同じ行き先に書き換える
+   ・出るとき：元の章の地図の出口は元の章の世界地図へ出ようとするので、終章・前編の世界地図の同じ側へ書き換える
+   グルグ火山は終章・前編では入り口そのものがないので、世界地図に入り口のタイルとイベントを足す（どの姿でも入れる） */
+#define FC_REQ_CHAPTER 0xe464          /* FieldClass: 行き先の章（台本の変数 5 の 3 番） */
+#define FC_PLAYER      0x9a68          /* FieldClass: 操作キャラ（+0xc x、+0x10 y、+0x5c 向き 0上 1下 2左 3右） */
+typedef struct { short ch, lo, hi; } WorldRange;
+typedef struct { short ex[4][2]; WorldRange r[3]; } WorldPlace;       /* ex＝北・南・西・東へ出たときの終章の世界地図の位置 */
+static const WorldPlace k_worldPlace[] = {
+    /* ルクス城 */           { { {181, 66}, {181, 69}, {179, 68}, {182, 68} }, { {0, 600, 609}, {0, 700, 702}, {-1, 0, 0} } },
+    /* クリスタルの神殿 */   { { {197, 46}, {197, 48}, {196, 47}, {198, 47} }, { {0, 1000, 1019}, {0, 2000, 2017}, {-1, 0, 0} } },
+    /* リーンの町 */         { { {174, 102}, {174, 104}, {173, 103}, {176, 103} }, { {0, 2300, 2306}, {-1, 0, 0}, {-1, 0, 0} } },
+    /* リーン城（北の門は西側、南の門は東側へ出る） */
+                             { { {153, 73}, {156, 74}, {153, 73}, {156, 74} }, { {0, 2500, 2520}, {-1, 0, 0}, {-1, 0, 0} } },
+    /* ブラスカの村 */       { { {60, 73}, {60, 75}, {59, 74}, {-1, -1} }, { {2, 300, 305}, {1, 300, 305}, {-1, 0, 0} } },
+    /* 産業都市ファブリカ */ { { {62, 157}, {62, 159}, {61, 158}, {64, 158} }, { {6, 800, 809}, {-1, 0, 0}, {-1, 0, 0} } },
+    /* ブルトガング城 */     { { {193, 161}, {193, 164}, {192, 163}, {195, 163} }, { {8, 1100, 1156}, {8, 400, 400}, {-1, 0, 0} } },
+    /* ブルトガングの町 */   { { {-1, -1}, {193, 166}, {192, 165}, {195, 165} }, { {8, 1000, 1009}, {-1, 0, 0}, {-1, 0, 0} } },
+    /* アルフヘイム・天空樹 */ { { {-1, -1}, {235, 103}, {-1, -1}, {-1, -1} }, { {3, 1100, 1110}, {3, 1300, 1327}, {-1, 0, 0} } },
+    /* グルグ火山 */         { { {-1, -1}, {75, 111}, {-1, -1}, {-1, -1} }, { {5, 800, 819}, {-1, 0, 0}, {-1, 0, 0} } },
+    /* 1.1.36: ディストの町 */ { { {-1, -1}, {48, 98}, {-1, -1}, {-1, -1} }, { {2, 500, 510}, {1, 500, 510}, {-1, 0, 0} } },
+    /* 1.1.36: 港町ルサルカ */ { { {-1, -1}, {16, 129}, {-1, -1}, {-1, -1} }, { {4, 200, 207}, {-1, 0, 0}, {-1, 0, 0} } },
+};
+#define WORLD_NPLACE ((int)(sizeof(k_worldPlace) / sizeof(k_worldPlace[0])))
+static const WorldPlace *world_place_of(int ch, int map)
+{
+    for (int i = 0; i < WORLD_NPLACE; i++)
+        for (int k = 0; k < 3; k++) {
+            const WorldRange *r = &k_worldPlace[i].r[k];
+            if (r->ch == ch && map >= r->lo && map <= r->hi) return &k_worldPlace[i];
+        }
+    return 0;
+}
+static int world_is_place(int ch, int map) { return world_place_of(ch, map) != 0; }
+/* 元の章の世界地図（章 0〜10 の大きな地図） */
+static int world_is_oldworld(int ch, int map)
+{
+    if (ch < 0 || ch > 10) return 0;
+    if (map == 1) return 1;
+    if (ch == 0) return map == 2 || map == 3100;
+    if (ch == 10) return map == 2 || map == 3;
+    return 0;
+}
+/* ブルトガング城に入る直前に、ナイト編の記録（旗の組 1。光の章の4編が共用）の城の印を書き換える（説明は world_place_event の前）。
+   章が切り替わる前なので、今の旗の組（field+0xe474）を一時的に 1 にして書く */
+#define OFF_SETFLAG 0x3cc284UL         /* FieldClass::SetFlag(int 組, int 番号, bool) */
+#define OFF_GETFLAGVALUE 0x3cc108UL    /* FieldClass::GetFlagValue(int 組, int 番号) */
+#define FC_FLAG_BANK 0xe474
+typedef void (*SetFlagFn)(void *field, int cat, int id, int v);
+static void world_castle_reset(void *field)
+{
+    static const short off[] = { 450, 451, 456 }, on[] = { 453, 454, 455, 457, 458, 459, 460, 461, 462, 466 };
+    SetFlagFn sf = (SetFlagFn)(g_base + OFF_SETFLAG);
+    int bank = RD(int, field, FC_FLAG_BANK);
+    RD(int, field, FC_FLAG_BANK) = 1;
+    int was = ((int (*)(void *, int, int))(g_base + OFF_GETFLAGVALUE))(field, 1, 450);
+    for (unsigned i = 0; i < sizeof(off) / sizeof(off[0]); i++) sf(field, 1, off[i], 0);
+    for (unsigned i = 0; i < sizeof(on) / sizeof(on[0]); i++) sf(field, 1, on[i], 1);
+    RD(int, field, FC_FLAG_BANK) = bank;
+    LOGI("world: castle flags reset (450 was %d)", was);
+}
+/* LoadMap の行き先を書き換える。prevCh・prevMap＝今いる地図 */
+static int g_worldBackX = -1, g_worldBackY = -1;      /* 1.1.32: 終章の世界地図からほかの章の地図へ入ったときの位置 */
+static void world_redirect(void *field, int prevCh, int prevMap, int *map, int *x, int *y, int *dir, int resume)
+{
+    void *game = game_inst();
+    if (!game || !field || !world_in_final(game)) return;
+    int rc = RD(int, field, FC_REQ_CHAPTER);
+    int mode = world_mode(game);
+    if (prevCh == 11 && prevMap == 1 && !(rc == 11 && *map == 1)) {
+        void *pl = RDP(field, FC_PLAYER);
+        if (pl) { g_worldBackX = RD(int, pl, 0xc); g_worldBackY = RD(int, pl, 0x10); }
+    }
+    if (rc == 11 && prevCh == 11 && prevMap == 1 && mode && !resume) {            /* 入るとき */
+        void *pl = RDP(field, FC_PLAYER);
+        int pdir = pl ? RD(int, pl, 0x5c) : -1;
+        int nc = -1, nm = 0, nx = 0, ny = 0, nd = 0;
+        switch (*map) {
+        case 800:  nc = 0; nm = 600;  nx = 23; ny = 59; nd = 0; break;            /* ルクス城 */
+        case 805:  nc = 0;                                                        /* クリスタルの神殿：北から入れば後の神殿 */
+            if (pdir == 1) { nm = 2000; nx = 13; ny = 11; nd = 1; } else { nm = 1000; nx = 10; ny = 20; nd = 0; }
+            break;
+        case 806:  nc = 0; nm = 2300; nx = 27; ny = 1;  nd = 1; break;            /* リーンの町 */
+        case 807:  nc = 0; nm = 2500;                                             /* リーン城：西から入れば北の門 */
+            if (pdir == 3) { nx = 26; ny = 3; nd = 1; } else { nx = 26; ny = 52; nd = 0; }
+            break;
+        case 801:  nc = 2; nm = 300;  nx = 16; ny = 28; nd = 0; break;            /* ブラスカの村 */
+        case 802:  nc = 6; nm = 800;  nx = 21; ny = 52; nd = 0; break;            /* 産業都市ファブリカ */
+        case 803:  nc = 8; nm = 1100; nx = 34; ny = 50; nd = 0; break;   /* ブルトガング城 */
+        case 2000: nc = 8; nm = 1000; nx = 22; ny = 42; nd = 0; break;            /* ブルトガングの町 */
+        case 1300: nc = 3; nm = 1100; nx = 17; ny = 47; nd = 0; break;            /* 天空樹の跡 → アルフヘイム */
+        case 1850: nc = 2; nm = 500;  nx = 23; ny = 38; nd = 0; break;            /* 1.1.36: ディストの町（竜騎士編） */
+        case 900:  nc = 4; nm = 200;  nx = 38; ny = 42; nd = 0; break;            /* 1.1.36: 港町ルサルカ（吟遊詩人編） */
+        }
+        if (nc < 0) return;
+        LOGI("world: enter %d/%d instead of 11/%d (dir %d)", nc, nm, *map, pdir);
+        RD(int, field, FC_REQ_CHAPTER) = nc;
+        *map = nm; *x = nx; *y = ny; *dir = nd;
+        if (nc == 8 && nm == 1100) world_castle_reset(field);
+        return;
+    }
+    /* 1.1.33: 海底洞窟の側（池の泡）から城に入ったときも、正門から入ったときと同じ状態にする */
+    if (mode && rc == 8 && *map >= 1100 && *map <= 1156 && !(prevCh == 8 && prevMap >= 1100 && prevMap <= 1156))
+        world_castle_reset(field);
+    if (!world_is_oldworld(rc, *map)) return;
+    int fx = -1, fy = -1;                                                         /* 出るとき */
+    const WorldPlace *pp = world_place_of(prevCh, prevMap);
+    if (pp) {
+        int d = *dir;
+        if (d < 0 || d > 3 || pp->ex[d][0] < 0) d = 1;
+        for (int k = 0; k < 4 && pp->ex[d][0] < 0; k++) d = k;
+        fx = pp->ex[d][0]; fy = pp->ex[d][1];
+    } else if (g_worldBackX >= 0) {                                               /* 1.1.32: それ以外（場面で別の場所へ運ばれたあと
+                                                                                     など）：終章の世界地図で最後に入った場所へ戻す。
+                                                                                     飛空艇を置いた大陸から離れてしまわないように */
+        fx = g_worldBackX; fy = g_worldBackY;
+    } else {                                                                      /* 入った位置が分からないとき：いちばん近い入り口 */
+        long best = -1;
+        for (unsigned i = 0; i < sizeof(k_worldAnchor) / sizeof(k_worldAnchor[0]); i++) {
+            const short *a = k_worldAnchor[i];
+            if (a[0] != rc || a[1] != *map) continue;
+            long dx = *x - a[2], dy = *y - a[3], dd = dx * dx + dy * dy;
+            if (best < 0 || dd < best) { best = dd; fx = a[4]; fy = a[5]; }
+        }
+    }
+    if (fx < 0) { LOGE("world: leaving to %d/%d (%d,%d), no place to return", rc, *map, *x, *y); return; }
+    LOGI("world: leave %d/%d to 11/1 (%d,%d) instead of %d/%d (%d,%d)", prevCh, prevMap, fx, fy, rc, *map, *x, *y);
+    RD(int, field, FC_REQ_CHAPTER) = 11;
+    *map = 1; *x = fx; *y = fy;
+}
+/* グルグ火山に世界地図から入ったとき：暗黒騎士編の世界地図の入り口は、行き先を決める前に組1 の 228 番と
+   組3 の 480〜489 番を下ろしている。足した入り口は終章の記録の上で動くので、章が切り替わったあとに同じことをする */
+static void world_volcano_enter(void *field, int prevCh, int prevMap)
+{
+    void *game = game_inst();
+    if (!game || prevCh != 11 || prevMap != 1 || g_curMap != 819 || RD(int, game, G_CHAPTER) != 5) return;
+    SetFlagFn sf = (SetFlagFn)(g_base + OFF_SETFLAG);
+    sf(field, 1, 0xe4, 0);
+    for (int i = 0x1e0; i <= 0x1e9; i++) sf(field, 3, i, 0);
+    LOGI("world: volcano entered from the final world");
+}
+/* 世界地図（章11 地図1）のタイル。ids＝層0 の番号の並び（1マス2バイト、下位が先） */
+static void world_tile(unsigned char *ids, int W, int x, int y, int from, int to)
+{
+    unsigned char *q = ids + (y * W + x) * 2;
+    if ((q[0] | (q[1] << 8)) != from) { LOGE("world: tile (%d,%d) is %x, not %x", x, y, q[0] | (q[1] << 8), from); return; }
+    q[0] = (unsigned char)to; q[1] = (unsigned char)(to >> 8);
+}
+/* 1.1.37: 天空樹の頂上（章3 地図1327）の空は夜空の絵で、月と星がタイルに描き込まれている。光の姿では、
+   星つきのタイルを星なしの同じ段のタイルに、月の4枚を空のタイルに替える */
+static void world_summit_tiles(unsigned char *d)
+{
+    void *game = game_inst();
+    if (!world_in_final(game) || RD(int, game, G_CHAPTER) != 3 || g_curMap != 1327 || world_mode(game) != 1) return;
+    int W = (d[4] << 8) | d[5], H = (d[6] << 8) | d[7], nl = d[0x15];
+    if (W <= 0 || H <= 0 || W > 512 || H > 512 || nl < 1 || nl > 8 || !d[0x16]) return;
+    unsigned char *ids = d + 0x16 + nl * 7;
+    for (int i = 0; i < W * H; i++) {
+        int t = ids[i * 2] | (ids[i * 2 + 1] << 8), n = t;
+        switch (t) {
+        case 0xb1: case 0xa5: case 0xa6: n = 0xb0; break;
+        case 0xc1: case 0xb5: case 0xb6: n = 0xc0; break;
+        case 0xc3: n = 0xc2; break;
+        case 0xe1: n = 0xe0; break;
+        case 0xf1: n = 0xf0; break;
+        }
+        if (n != t) { ids[i * 2] = (unsigned char)n; ids[i * 2 + 1] = (unsigned char)(n >> 8); }
+    }
+}
+static void world_map1_tiles(unsigned char *d)
+{
+    world_summit_tiles(d);
+    void *game = game_inst();
+    if (!game || RD(int, game, G_CHAPTER) != 11 || g_curMap != 1) return;
+    int W = (d[4] << 8) | d[5], H = (d[6] << 8) | d[7], nl = d[0x15];
+    if (W != 255 || H != 250 || nl < 1 || nl > 8 || !d[0x16]) return;
+    unsigned char *ids = d + 0x16 + nl * 7;
+    world_tile(ids, W, 75, 109, 0x30, 0xaf);            /* グルグ火山の入り口（暗黒騎士編の世界地図と同じ絵） */
+    world_tile(ids, W, 75, 110, 0x37, 0xbf);
+    if (!world_mode(game)) return;
+    world_tile(ids, W, 197, 47, 0x3b, 0x9f);            /* クリスタルの神殿 */
+    world_tile(ids, W, 174, 103, 0x3b, 0x11c);          /* リーンの町 */
+    world_tile(ids, W, 175, 103, 0x3c, 0x11d);
+    world_tile(ids, W, 62, 158, 0x3b, 0x11c);           /* 産業都市ファブリカ */
+    world_tile(ids, W, 63, 158, 0x3c, 0x11d);
+    world_tile(ids, W, 15, 128, 0x3b, 0x11c);           /* 1.1.36: 港町ルサルカ */
+    world_tile(ids, W, 16, 128, 0x3c, 0x11d);
+    world_tile(ids, W, 234, 100, 0x17, 0x01);           /* 天空樹の根元。砂地（木の跡）を草地に（1.1.31 は奥を森にしていた。1.1.36 で奥も草地） */
+    world_tile(ids, W, 235, 100, 0x18, 0x01);
+    world_tile(ids, W, 234, 101, 0x19, 0x01);
+    world_tile(ids, W, 235, 101, 0x1a, 0x01);
+}
+static int g_worldTreeId;              /* 世界地図に足した天空樹の絵の番号（0 はなし） */
+#define OFF_CHARA_OF_EV 0x3b6880UL     /* FieldClass::GetCharaOfEventID(int)。+0x34＝絵を横へずらす値（命令 0x22 が書く） */
+#define WORLD_TREE_DX   (-48)
+static void world_tree_fix(void *field)
+{
+    void *game = game_inst();
+    if (!game || !field || !g_worldTreeId || g_curMap != 1 || RD(int, game, G_CHAPTER) != 11 || !world_mode(game)) return;
+    int *c = ((int *(*)(void *, int))(g_base + OFF_CHARA_OF_EV))(field, g_worldTreeId);
+    if (c && RD(int, c, 0x34) != WORLD_TREE_DX) RD(int, c, 0x34) = WORLD_TREE_DX;
+}
+/* 1.1.37: 元の章の地図に足すイベント。
+   ・グルグ火山の奥の部屋（章5 地図808）：脱出路への扉のマスに、通れない「調べる場所」を置く。調べると暗黒騎士編の
+     32 番の文「扉は固く閉ざされている。」が出る（どの姿でも）
+   ・クリスタルルーム（章0 地図1009、光・闇の姿）：クリスタルの手前のマスに、調べると文（WORLD_MSG+3）が出る場所を置く */
+static void world_place_prepare(unsigned char *blob)
+{
+    void *game = game_inst();
+    if (!world_in_final(game)) return;
+    int wch = RD(int, game, G_CHAPTER);
+    static const unsigned char k_doorHdr[0x3f] = { 0x00, 0x00, 10, 4, 0x01, 0x01, 0x01, 0x00, 0x01,     /* 元の扉と同じ絵（101） */
+        [0x28] = 0x14, 0x01, 0x01, 0x00, 0x65, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x02, 0x00, 0x00, 0x02, 0x02, 0x00, 0x00, 0x04 };
+    static const unsigned char k_doorLines[] = { 8, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00, 0x72, 0x00 };
+    static const unsigned char k_cryHdr[0x3f] = { 0x00, 0x00, 12, 8, 0x01, 0x01, 0x01, 0x00, 0x01,
+        [0x33] = 0x02, 0x02, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x02 };
+    static const unsigned char k_cryLines[] = { 8, 0x00, (WORLD_MSG + 3) >> 8, (WORLD_MSG + 3) & 0xff, 0x00, 0x00, 0x00, 0x72, 0x00 };
+    const unsigned char *hdr, *ln;
+    if (wch == 5 && g_curMap == 808) { hdr = k_doorHdr; ln = k_doorLines; }
+    else if (wch == 0 && g_curMap == 1009 && world_mode(game)) { hdr = k_cryHdr; ln = k_cryLines; }
+    else return;
+    int maxid = ev_maxid(blob, 0, 0, 0);
+    if (maxid < 0 || maxid + 1 > 0xff) { LOGE("world: place event not added (%d)", maxid); return; }
+    if (ev_append(blob, hdr, maxid + 1, ln, 9, 1)) LOGI("world: place event added on %d/%d as %d", wch, g_curMap, maxid + 1);
+}
+/* 世界地図に足すイベント：グルグ火山の入り口と、天空樹の絵（レンジャー編の世界地図にある2つと同じ見出し） */
+static void world_map1_prepare(unsigned char *blob)
+{
+    void *game = game_inst();
+    if (!game || RD(int, game, G_CHAPTER) != 11 || g_curMap != 1) return;
+    static const unsigned char k_stepHdr[0x3f] = { 0, 0, 75, 110, 1, 1, 0, 1, 6, [0x2f] = 3 };
+    static const unsigned char k_stepLines[] = {
+        17, 0x03, 0x09, 0x00, 0x00, 0x05, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00, 0x05,
+        57, 0x6b, 0x02, 0x09, 0x00, 0x00, 0x00, 0x00, 0x03, 0x33, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x02, 0x00, 0x00, 0x00, 0x1a, 0x00, 0x03, 0x00, 0x00, 0x00, 0x25, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00, 0x01,
+            0x00, 0x08, 0x00, 0x00, 0x00, 0x01,
+        7, 0x66, 0x01, 0x00, 0x01, 0x04, 0x00, 0x00 };
+    int taken = 0, maxid = ev_maxid(blob, 75, 110, &taken);
+    if (maxid < 0 || taken) { LOGE("world: volcano entrance not added (%d)", maxid); return; }
+    if (ev_append(blob, k_stepHdr, maxid + 1, k_stepLines, sizeof(k_stepLines), 3))
+        LOGI("world: volcano entrance added as event %d", maxid + 1);
+    int mode = world_mode(game);
+    if (!mode) return;
+    /* 天空樹の絵。レンジャー編の世界地図の絵（幹のマスは通れない）と同じ見出しで、入った瞬間の「横へずらす」（22 番号 量）も同じように出す。
+       絵は置いたマスの1マス右を中心に描かれ、レンジャー編は -32 で置いたマスの真上に戻している。
+       終章の村は2マス幅なので、右の家のマス (235,101) に置いて -48 ずらし、2軒の真ん中に立てる。
+       左半分の足元 (234,101) には絵のない通れないイベントを、1段上にはレンジャー編と同じ見えない仕掛けを置く */
+    /* 1.1.36: 当たり判定は絵から外し、根元の2マスと1段上に置いた見えないイベントに持たせる。この3つは「乗り物に乗っていない」
+       （組0 の 14 番が下りている。共通イベント 0x010c が乗るとき立て、降りるとき下ろす）間だけ現れるので、飛空艇では越えられる。
+       絵を横へずらす値は、命令が動くのを待たずに world_tree_fix が直接入れる（飛空艇に乗って地図が読み直された瞬間に、
+       ずらす前の位置で1回描かれていた） */
+    static const unsigned char k_treeHdr[0x3f] = {
+        0x00, 0x00, 235, 101, 0x01, 0x01, 0x00, 0x00, 0x01, [0x28] = 0x09, 0x01, 0x01, 0x00, 0x0a, 0x01, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x02, 0x02, 0x00, 0x00, 0x20, 0x02, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00 };
+    static const unsigned char k_treeWall[0x3f] = { 0x00, 0x00, 234, 101, 0x01, 0x01, 0x01, 0x00, 0x01, 0x01, 0x00, 0x00, 14, 0x00,
+        [0x33] = 0x02, 0x02, 0x00, 0x00, 0x06, 0x02, 0x00, 0x00, 0x02 };   /* 絵のない「調べる場所」と同じ並び */
+    static const unsigned char k_treeBack[0x3f] = {
+        0x00, 0x00, 233, 100, 0x04, 0x01, 0x01, 0x01, 0x01, 0x01, 0x00, 0x00, 14, 0x00, [0x28] = 0x09, 0x01, 0x01, 0x00, 0x0a, 0x01, 0x01 };
+    unsigned char h[0x3f];
+    for (int k = 0; k < 0x3f; k++) h[k] = k_treeHdr[k];
+    h[0x2d] = (unsigned char)(mode == 2 ? 1 : 0);               /* 絵の色違い：0＝光の世界の緑、1＝闇の世界（レンジャー編）の色 */
+    if (maxid + 7 > 0xff) return;
+    {
+        /* 1.1.37: ルサルカの桟橋の先に、船（吟遊詩人編の船の絵、下向き＝船首が手前）を停泊させる。飾りで、乗れない。
+           1.1.38: 吟遊詩人編でルサルカに着いたときと同じく、桟橋（14,128）のすぐ西隣のマスにそのまま置く
+           （章4 の世界地図では桟橋 (70,96) に対して船を (69,96) へ置く。1.1.37 は1マス下に置いて絵をずらしたが、大きくずれた） */
+        static const unsigned char k_shipHdr[0x3f] = { 0x00, 0x00, 13, 128, 0x01, 0x01, 0x00, 0x00, 0x00,
+            [0x28] = 0x0b, 0x02, 0x02, 0x00, 0x8b, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x02, 0x00, 0x01, 0x02, 0x02, 0x00, 0x00, 0x02 };
+        ev_append(blob, k_shipHdr, maxid + 7, 0, 0, 0);
+    }
+    {
+        unsigned char w2[0x3f];
+        for (int k = 0; k < 0x3f; k++) w2[k] = k_treeWall[k];
+        w2[2] = 235;
+        ev_append(blob, w2, maxid + 6, 0, 0, 0);
+    }
+    g_worldTreeId = maxid + 2;
+    ev_append(blob, h, maxid + 2, 0, 0, 0);
+    ev_append(blob, k_treeWall, maxid + 3, 0, 0, 0);
+    ev_append(blob, k_treeBack, maxid + 4, 0, 0, 0);
+    unsigned char ln[] = { 0x04, 0x22, (u8)(maxid + 2), 0xff, 0xd0 };
+    ev_append_once(blob, maxid + 5, ln, sizeof(ln), 1);
+}
+/* このイベントの中だけ、旗（組 cat の id 番）が v であるものとして動かす。
+   現れる条件：成り立つものは条件なしに、成り立たないものは決して成り立たない条件（組5 の 10 番が下りている）にする。
+   台本の「もし 旗 と 定数」（26バイトの行）：結果が決まるので、必ず成り立つ／成り立たない比較（組5 の 10 番 と 1）に置き換える */
+static void world_force_flag(unsigned char *h, int cnt, int cat, int id, int v)
+{
+    for (int k = 0; k < 2; k++) {
+        unsigned char *c = h + 9 + k * 5;                       /* [0]有効 [1]組 [2..3]番号 [4]値 */
+        if (!c[0] || c[1] != cat || be16(c + 2) != id) continue;
+        if (c[4] == v) c[0] = 0; else { c[1] = 5; c[2] = 0; c[3] = 10; c[4] = 0; }
+    }
+    unsigned char *q = h + 0x41;
+    for (int k = 0; k < cnt; k++) {
+        if (q[0] == 26 && q[1] == 0x3d && q[4] == 1 && q[7] == 0 && q[8] == cat && be32(q + 9) == id &&
+            q[13] == 0x08 && q[14] == 0x02 && q[23] == 0 && q[24] <= 5) {
+            int c = be32(q + 19), t = 0;
+            switch (q[24]) {
+            case 0: t = v == c; break;
+            case 1: t = v != c; break;
+            case 2: t = v > c;  break;
+            case 3: t = v < c;  break;
+            case 4: t = v >= c; break;
+            case 5: t = v <= c; break;
+            }
+            q[8] = 5; q[9] = 0; q[10] = 0; q[11] = 0; q[12] = 10;
+            q[19] = 0; q[20] = 0; q[21] = 0; q[22] = 1;
+            q[24] = t ? 0 : 1;
+        }
+        q += 1 + q[0];
+    }
+}
+/* 1.1.31: ブルトガング城（ナイト編の地図）。ナイト編を終えた記録では「玉座の場面が済んだ」印（組1 の 450 番）が立っていて、
+   入るとピンチの曲になり脱出の場面が進む。世界地図から入った時点で、城の中だけで使う印を
+   「玉座の場面より前・仕掛けはすべて解いた」状態に書き換える：450・451・456 を下ろし、453〜455・457〜462・466 を立てる。
+   城の外の地図でも使う 80（敵が出る）・81・452（広間の場面が済んだ）は記録を変えず、城の中の台本だけ 1・0・1 であるものとして動かす（下の world_place_event） */
+/* 台本の「もし」（26バイトの行）を、必ず成り立つ／成り立たない比較（組5 の 10 番 と 1）に置き換える */
+static void world_if_const(unsigned char *q, int truth)
+{
+    q[4] = 1; q[5] = 0; q[6] = 0; q[7] = 0; q[8] = 5; q[9] = 0; q[10] = 0; q[11] = 0; q[12] = 10;
+    q[13] = 0x08; q[14] = 0x02; q[19] = 0; q[20] = 0; q[21] = 0; q[22] = 1; q[23] = 0; q[24] = truth ? 0 : 1;
+}
+/* このイベントを決して現れなくする */
+static void world_ev_hide(unsigned char *h) { h[9] = 1; h[10] = 5; h[11] = 0; h[12] = 10; h[13] = 0; }
+/* 元の章の地図の台本のうち、終章で入ると困るところ */
+static void world_place_event(unsigned char *h, int cnt, int wmode)
+{
+    void *game = game_inst();
+    if (!world_in_final(game)) return;
+    int wch = RD(int, game, G_CHAPTER);
+    /* 1.1.36: グルグ火山の奥の部屋（ボスを倒したあとの記録）。入った瞬間のピンチの曲、戻ろうとすると押し戻される床、
+       脱出路へ出る奥の扉を止める。どの姿でも */
+    if (wch == 5 && g_curMap == 808) {
+        if (h[8] == 4) {
+            unsigned char *q = h + 0x41;
+            for (int k = 0; k + 1 < cnt; k++) {
+                unsigned char *nq = q + 1 + q[0];
+                if (q[0] == 26 && q[1] == 0x3d && q[4] == 1 && q[7] == 0 && q[8] == 1 && be32(q + 9) == 59 &&
+                    be32(q + 19) == 1 && q[24] == 0 && nq[1] == 0x35) world_if_const(q, 0);
+                q = nq;
+            }
+        }
+        if (h[7] == 1 && h[8] == 6 && h[2] == 7 && h[3] == 13) h[8] = 0;
+        /* 奥の扉。1.1.37: 同じ絵で「通れない・調べると文が出る」扉を足すので（world_place_prepare）、元の扉は出さない */
+        if (h[8] == 6 && h[2] == 10 && h[3] == 4 && be16(h + 0x2b) == 101) world_ev_hide(h);
+        /* 1.1.37: 出口は元のデータではセーブポイントの部屋を飛ばして広間（地図 806）へ出る。セーブポイントの部屋（807）の
+           北の通路のすぐ内側へ、下向きで出す */
+        if (h[7] == 1 && h[8] == 6 && h[2] == 7 && h[3] == 15) {
+            unsigned char *q = h + 0x41;
+            for (int k = 0; k < cnt; k++) {
+                if (q[0] == 57 && q[1] == 0x6b && q[2] == 0x02 && q[3] == 0x09 && q[8] == 0x03 && q[9] == 0x26) {
+                    q[9] = 0x27; q[21] = 4; q[27] = 4; q[33] = 1;
+                }
+                q += 1 + q[0];
+            }
+        }
+    }
+    /* 1.1.37: テレポの行き先。元の章の地図は「世界地図（地図 1）のここへ戻る」を元の章の位置で記録する（命令 0x5e）。
+       終章でテレポを使うと章だけ終章に戻されて同じ位置に出るので、海の上などに出てしまう（天空樹の根元、
+       ブルトガング城の池、ルサルカの港で潜るとき）。終章の世界地図の、その場所の出口の位置に書き換える */
+    if (wch != 11) {
+        const WorldPlace *pp = world_place_of(wch, g_curMap);
+        if (pp) {
+            int d = 1;
+            for (int k = 0; k < 4 && pp->ex[d][0] < 0; k++) d = k;
+            unsigned char *q = h + 0x41;
+            for (int k = 0; k < cnt; k++) {
+                if (q[0] == 10 && q[1] == 0x5e && q[3] == 0 && q[4] == 1 && pp->ex[d][0] >= 0) {
+                    q[7] = (u8)(pp->ex[d][0] >> 8); q[8] = (u8)pp->ex[d][0];
+                    q[9] = (u8)(pp->ex[d][1] >> 8); q[10] = (u8)pp->ex[d][1];
+                }
+                q += 1 + q[0];
+            }
+        }
+    }
+    /* 1.1.36: クリスタルの神殿（先）のクリスタルルーム。暁の章を終えた記録では扉が崩落後の部屋へつながる（組1 の 12 番）。
+       光・闇の姿では崩落前の部屋へ送り、その部屋の場面（クリスタルを調べると始まる冒頭の場面、曲を止める・変える処理、
+       クリスタルが震える演出）を止める。クリスタルは割れていない方（115・116 が下りている姿）を出す */
+    if (wmode && wch == 0 && g_curMap == 1005) world_force_flag(h, cnt, 1, 12, 0);
+    if (wmode && wch == 0 && g_curMap == 1009) {
+        world_force_flag(h, cnt, 1, 109, 0);
+        world_force_flag(h, cnt, 1, 115, 0);
+        world_force_flag(h, cnt, 1, 116, 0);
+        world_force_flag(h, cnt, 2, 0, 0);
+        world_force_flag(h, cnt, 2, 1, 0);
+        /* クリスタルを調べると始まる場面のイベント。1.1.37: 同じマスに「調べると文が出る」イベントを足すので、出さない */
+        if (h[7] == 0 && h[8] == 1 && h[2] == 12 && h[3] == 8 && cnt > 100) world_ev_hide(h);
+        if (h[8] == 4) {
+            unsigned char *q = h + 0x41;
+            for (int k = 0; k + 1 < cnt; k++) {
+                unsigned char *nq = q + 1 + q[0];
+                if (q[0] == 26 && q[1] == 0x3d && q[4] == 3 && q[8] == 3 && be32(q + 9) == 0 && nq[1] == 0x37) world_if_const(q, 0);
+                q = nq;
+            }
+        }
+    }
+    /* 1.1.36: ディストの町（竜騎士編）。町の外は竜騎士編の地図に送る（world_redirect）。初めて着いたときの墓の場面は
+       済んだもの（組1 の 200 番）とする。建物の中は終章でも竜騎士編の地図で、組5 の 10 番（終章）が立っていると住人を出さず、
+       廃墟の曲を流し、出口が終章の町になる。光・闇の姿では立っていないものとして動かす（宝箱の中身の分岐は触らない） */
+    if (wmode && (wch == 2 || wch == 1) && g_curMap == 500) world_force_flag(h, cnt, 1, 200, 1);
+    if (wmode && (wch == 2 || wch == 1) && g_curMap >= 501 && g_curMap <= 510) {
+        for (int k = 0; k < 2; k++) {
+            unsigned char *c = h + 9 + k * 5;
+            if (!c[0] || c[1] != 5 || c[2] != 0 || c[3] != 10) continue;
+            if (c[4] == 0) c[0] = 0; else c[4] = 0;
+        }
+        if (h[8] == 4) {
+            unsigned char *q = h + 0x41;
+            for (int k = 0; k < cnt; k++) {
+                if (q[0] == 26 && q[1] == 0x3d && q[4] == 1 && q[8] == 5 && q[9] == 0 && q[10] == 0 && q[11] == 0 && q[12] == 10 &&
+                    q[23] == 0 && q[24] <= 1) q[24] ^= 1;
+                q += 1 + q[0];
+            }
+        }
+    }
+    /* 1.1.36: 港町ルサルカ（吟遊詩人編）。歌の事件が片付いた昼の町にする：163（夜の町）を下ろし、162（着いたときの場面）・
+       160・171（港の場面）・168・169（地下水道に初めて入る場面）は済んだものとする。地下水道の入り口は開いたまま。
+       港の船は、乗ると吟遊詩人編の海へ出るので調べられなくする */
+    if (wmode && wch == 4 && g_curMap >= 200 && g_curMap <= 207) {
+        world_force_flag(h, cnt, 1, 163, 0);
+        world_force_flag(h, cnt, 1, 162, 1);
+        world_force_flag(h, cnt, 1, 160, 1);
+        world_force_flag(h, cnt, 1, 171, 1);
+        world_force_flag(h, cnt, 1, 168, 1);
+        world_force_flag(h, cnt, 1, 169, 1);
+        if (g_curMap == 201 && h[8] == 1 && h[2] == 11 && h[3] == 16 && be16(h + 0x2b) == 153) h[8] = 0;
+    }
+    /* 1.1.36: 元の章をクリアしていると現れる「次の章へ移る次元のほころび」（章の番号＝組5 の 0 番を書き換える）は、
+       終章で使うと章そのものが切り替わるので、光・闇の姿では出さない（ファブリカ・アルフヘイム・ルサルカ） */
+    if (wmode && wch != 11 && world_is_place(wch, g_curMap)) {
+        unsigned char *q = h + 0x41;
+        for (int k = 0; k < cnt; k++) {
+            if (q[0] == 17 && q[1] == 0x03 && q[2] == 0x09 && q[5] == 0x05 && q[6] == 0 && q[7] == 0) { world_ev_hide(h); break; }
+            q += 1 + q[0];
+        }
+    }
+    /* クリスタルの神殿（後）5階：踏むと帝国の罠の場面が始まる → 起動しないようにする */
+    if (wch == 0 && g_curMap == 2009 && h[2] == 7 && h[3] == 16 && h[8] == 6) h[8] = 0;
+    /* 天空樹への洞窟の奥：終章では入った瞬間に天空樹への道をふさぐ（組5 の 10 番が立っていれば地図を書き換える台本を呼ぶ）。
+       光・闇の姿では条件を逆にしてふさがない */
+    if (wmode && wch == 8 && g_curMap >= 1100 && g_curMap <= 1156) {
+        world_force_flag(h, cnt, 1, 80, 1);
+        world_force_flag(h, cnt, 1, 81, 0);
+        /* 1.1.32: 入ってすぐの広間の場面（「ネズミが1匹…」）は 452 が下りていると始まるので、立っているものとする。
+           1.1.33: 城の池（1152）の泡（海底洞窟と行き来する）も 452 が立っていると出る。1.1.32 で池だけ下りているものとして
+           泡を消していたのは誤り */
+        world_force_flag(h, cnt, 1, 452, 1);
+        /* 玉座の間の玉座の相手（話しかけると長い場面が始まる）は出さない */
+        if (g_curMap == 1141 && h[2] == 11 && h[3] == 5 && h[8] == 1 && be16(h + 0x2b) == 181) {
+            h[9] = 1; h[10] = 5; h[11] = 0; h[12] = 10; h[13] = 0;
+        }
+    }
+    /* 1.1.30: アルフヘイムの家と店（レンジャー編と終章の共用）。組5 の 11 番（終章）が立っていると、廃墟の曲を流し、
+       店の人と住人を出さず、出口が終章のアルフヘイムになる。光・闇の姿では立っていないものとして動かす：
+       現れる条件「11番が下りている」は条件なしに、「立っている」は決して成り立たない条件（10番が下りている）にし、
+       台本の「11番が立っていれば」は逆にする */
+    if (wmode && wch == 3 && g_curMap >= 1100 && g_curMap <= 1110) {
+        for (int k = 0; k < 2; k++) {
+            unsigned char *c = h + 9 + k * 5;                   /* [0]有効 [1]組 [2..3]番号 [4]値 */
+            if (!c[0] || c[1] != 5 || c[2] != 0 || c[3] != 11) continue;
+            if (c[4] == 0) c[0] = 0; else { c[3] = 10; c[4] = 0; }
+        }
+        unsigned char *q = h + 0x41;
+        for (int k = 0; k < cnt; k++) {
+            if (q[0] == 26 && q[1] == 0x3d && q[4] == 1 && q[8] == 5 && q[9] == 0 && q[10] == 0 && q[11] == 0 && q[12] == 11 &&
+                q[23] == 0 && q[24] <= 1) q[24] ^= 1;
+            q += 1 + q[0];
+        }
+    }
+    if (wmode && wch == 3 && g_curMap == 1204 && h[8] == 4 && cnt >= 2) {
+        unsigned char *q = h + 0x41;
+        if (q[0] == 26 && q[1] == 0x3d && q[8] == 5 && q[12] == 0x0a && q[24] == 0 && q[27] == 7 && q[28] == 0x66 && q[32] == 0x16) q[24] = 1;
+    }
+}
+
+/* 選択肢の枠（1・2）が指す姿。今の姿を除いた 光・闇・黄昏 の順 */
+static int world_slot(int cur, int slot)
+{
+    int k = 0;
+    for (int m = 1; m <= 3; m++) if ((m % 3) != cur && ++k == slot) return m % 3;
+    return cur;
+}
+#define F_WORKVAR      0xe9ac         /* FieldClass: 台本の作業値 */
+static void world_tick(void)
+{
+    void *game = game_inst();
+    if (!game || RD(int, game, G_CHAPTER) != 11) return;
+    u8 *field = (u8 *)game + G_FIELD;
+    world_tree_fix(field);
+    volatile int *w = (volatile int *)(field + F_WORKVAR + WORLD_WORK * 4);
+    int slot = *w - WORLD_MAGIC;
+    if (slot != 1 && slot != 2) return;
+    *w = 0;
+    int opt = world_slot(world_mode(game), slot);
+    world_set(game, opt);
+    LOGI("world: switched to %s", opt == 1 ? "light" : opt == 2 ? "dark" : "twilight");
+}
+/* メッセージの番号 → 文。番号 0x7f00〜0x7f02 は飛空艇の中（章11 地図 501）のほころび用。
+   文字コードは、同じ表の「やめる」（章11 の 0x14 番）を見て決める */
+#define OFF_GMD1_FUNC   0x3bddbcUL    /* FieldClass::GetMessageData(int) */
+#define OFF_GMD1_GOT    0x45f770UL
+#define OFF_GMD2_FUNC   0x3bddd8UL    /* FieldClass::GetMessageData(int, int) */
+#define OFF_GMD2_GOT    0x45f778UL
+#define OFF_STRPARSE    0x3e79a8UL    /* GameClass::StrParseMessageOneLine(const char*) */
+#define F_MSGTAB        0x380
+typedef const char *(*Gmd1Fn)(void *field, int id);
+typedef const char *(*Gmd2Fn)(void *field, int kind, int id);
+typedef const char *(*StrParseFn)(void *game, const char *s);
+static Gmd1Fn g_origGmd1;
+static Gmd2Fn g_origGmd2;
+static const char *world_msg(void *field, int id)
+{
+    void *game = game_inst();
+    if (id == WORLD_MSG + 3 && game && RD(int, game, G_CHAPTER) == 0 && g_curMap == 1009)       /* 1.1.37: クリスタル */
+        return ((StrParseFn)(g_base + OFF_STRPARSE))(game, LOCAL_TEXT(game, k_worldCrystalSJ, k_worldCrystalU8, g_sjis == 1));
+    if (id < WORLD_MSG || id > WORLD_MSG + 2 || !game || RD(int, game, G_CHAPTER) != 11 || g_curMap != 501) return 0;
+    int sj = g_sjis == 1;
+    const char *const *tab = (const char *const *)RD(void *, field, F_MSGTAB);
+    const unsigned char *y = tab ? (const unsigned char *)tab[0x14] : 0;
+    if (y) {
+        if (y[0] == 0xe3 && y[1] == 0x82 && y[2] == 0x84) sj = 0;         /* や（UTF-8） */
+        else if (y[0] == 0x82 && y[1] == 0xe2) sj = 1;                    /* や（SJIS） */
+    }
+    const char *t;
+    if (id == WORLD_MSG) t = LOCAL_TEXT(game, k_worldAskSJ, k_worldAskU8, sj);
+    else {
+        int m = world_slot(world_mode(game), id - WORLD_MSG);
+        t = m == 1 ? LOCAL_TEXT(game, k_worldLightSJ, k_worldLightU8, sj)
+          : m == 2 ? LOCAL_TEXT(game, k_worldDarkSJ, k_worldDarkU8, sj)
+                   : LOCAL_TEXT(game, k_worldTwiSJ, k_worldTwiU8, sj);
+    }
+    return ((StrParseFn)(g_base + OFF_STRPARSE))(game, t);
+}
+static const char *hook_Gmd1(void *field, int id)
+{
+    const char *t = world_msg(field, id);
+    return t ? t : g_origGmd1(field, id);
+}
+/* 1.1.27: 終章・前編の世界地図の名前（名前の表の 338「黄昏の世界」）を、姿に合わせて 303「光の世界」・146「闇の世界」にする。
+   メニューの表示（DrawMainMenu）も、地図に入ったときの名前（DrawMapName）も GetMapName を通る */
+#define OFF_GMAPNAME_FUNC  0x3e7b1cUL    /* GameClass::GetMapName(int) */
+#define OFF_GMAPNAME_GOT   0x45f7f0UL
+typedef const char *(*GMapNameFn)(void *game, int id);
+static GMapNameFn g_origGMapName;
+static const char *hook_GMapName(void *game, int id)
+{
+    if (id == 338) {
+        int m = world_mode(game_inst());
+        if (m == 1) id = 303; else if (m == 2) id = 146;
+    }
+    return english_map_name(game, id, g_origGMapName(game, id));
+}
+/* 1.1.26: メッセージを出すとき、ゲームは話し手の名前も同じ番号で引く（GetMessageNameData。表は FieldClass+0x388）。
+   こちらの番号では表の外を読んで落ちるので、名前なし（kind≠0 のときと同じ空の文字列）を返させる */
+#define OFF_GMN_FUNC    0x3bde04UL    /* FieldClass::GetMessageNameData(int, int) */
+#define OFF_GMN_GOT     0x45f780UL
+static Gmd2Fn g_origGmn;
+static const char *hook_Gmn(void *field, int kind, int id)
+{
+    void *game = game_inst();
+    if (kind == 0 && id >= WORLD_MSG && id <= WORLD_MSG + 2 && game && RD(int, game, G_CHAPTER) == 11 && g_curMap == 501)
+        return g_origGmn(field, 1, id);
+    if (kind == 0 && id == WORLD_MSG + 3 && game && RD(int, game, G_CHAPTER) == 0 && g_curMap == 1009)
+        return g_origGmn(field, 1, id);
+    return g_origGmn(field, kind, id);
+}
+static const char *hook_Gmd2(void *field, int kind, int id)
+{
+    const char *t = kind == 0 ? world_msg(field, id) : 0;
+    return t ? t : g_origGmd2(field, kind, id);
 }
 
 /* v3.46: 暗黒騎士編CD（章5 map2000 ev6、3つの宝箱の中身を入場時に抽選する下請け、90行）。
@@ -2938,8 +4021,10 @@ static void hook_LoadEv(void *field, unsigned char *data, int off, void *hdrs, v
 {
     g_dashChara = 0; g_dashOrig = 0;               /* マップが変わったらダッシュの戻し待ちは捨てる */
     unsigned char *p = data + off;
-    int addsp = (g_spBlob && data == g_spBlob && n == g_spN);
-    int norig = addsp ? n - 1 : n;
+    int addsp = (g_spBlob && data == g_spBlob && n == g_spN) ? g_exCnt : 0;
+    int norig = n - addsp;
+    int wmode = world_mode(game_inst());
+    int wch = wmode ? RD(int, game_inst(), G_CHAPTER) : -1;
     /* 差し替えるイベント：ヘッダー、新しい行、行数、元の行の終わり */
     unsigned char *rh[6]; const unsigned char *rs[6]; int rlen[6], rnl[6]; unsigned char *rend[6]; int nrep = 0;
     for (int i = 0; i < norig; i++) {
@@ -2950,8 +4035,17 @@ static void hook_LoadEv(void *field, unsigned char *data, int off, void *hdrs, v
         for (int k = 0; k < cnt; k++) {
             if (q[0] == 0x39 && q[1] == 0x6b && q[2] == 2 && q[3] == 9 && q[5] == 0)
                 dest = be32(q + 6);
+            if (wmode && q[0] == 4 && q[1] == 0x35 && q[2] == 0 && q[3] == 0)     /* 1.1.23: 曲を流す命令 */
+                q[4] = (unsigned char)world_bgm_script(wch, g_curMap, q[4], wmode);
+            /* 1.1.24: 霞の色を決める命令（6e 不透明度 赤 緑 青）。終章・前編の世界地図は黄昏のオレンジ (ff,ae,88) を入れる。
+               光の姿ではゲームの既定の淡い水色 (c0,d0,ff)、闇の姿では闇の世界の章と同じ青緑 (58,81,79) にする */
+            if (wmode && wch == 11 && q[0] == 5 && q[1] == 0x6e && q[3] == 0xff && q[4] == 0xae && q[5] == 0x88) {
+                if (wmode == 1) { q[3] = 0xc0; q[4] = 0xd0; q[5] = 0xff; }
+                else            { q[3] = 0x58; q[4] = 0x81; q[5] = 0x79; }
+            }
             q += 1 + q[0];
         }
+        world_place_event(h, cnt, wmode);
         veh_fix(h);
         circle_fix(h);
         dancer_circle(h);
@@ -3053,7 +4147,7 @@ static void hook_LoadEv(void *field, unsigned char *data, int off, void *hdrs, v
     }
     if (nrep || addsp) {
         unsigned char *end = p, *src = data + off;
-        long need = (end - src) + (addsp ? 0x41 : 0);
+        long need = (end - src) + (addsp ? g_exLen : 0);
         for (int j = 0; j < nrep; j++) need += rlen[j];
         if (need <= (long)sizeof(g_evbuf)) {
             unsigned char *o = g_evbuf;
@@ -3067,17 +4161,14 @@ static void hook_LoadEv(void *field, unsigned char *data, int off, void *hdrs, v
                 src = rend[j];
             }
             for (unsigned char *s = src; s < end; s++) *o++ = *s;
-            if (addsp) {
-                for (int k = 0; k < 0x3f; k++) o[k] = g_spHdr[k];
-                o[0x3f] = 0; o[0x40] = 0;
-                o += 0x41;
-            }
+            if (addsp)
+                for (int k = 0; k < g_exLen; k++) *o++ = g_exBuf[k];
             g_spBlob = 0;
             g_origLoadEv(field, g_evbuf, 0, hdrs, lines, counts, n);
             return;
         }
         LOGE("event data too large (%ld)", need);
-        if (addsp) { LOGE("savept: light event dropped"); n--; }
+        if (addsp) { LOGE("savept: added events dropped"); n -= addsp; }
     }
     g_spBlob = 0;
     g_origLoadEv(field, data, off, hdrs, lines, counts, n);
@@ -3317,13 +4408,21 @@ static void rg_mapfix(unsigned char *d)
 /* v3.32: 読み込み中のマップ番号を覚える（LoadEventData の中で使う） */
 #define OFF_LOADMAP_FUNC 0x3b1bd4UL   /* FieldClass::LoadMap(int mapID, int layer, int x, int y, int dir, bool resume) */
 #define OFF_LOADMAP_GOT  0x45f0f0UL
-typedef void (*LoadMapFn)(void *field, int map, int layer, int x, int y, int dir, int resume);
+typedef int (*LoadMapFn)(void *field, int map, int layer, int x, int y, int dir, int resume);
 static LoadMapFn g_origLoadMap;
-static void hook_LoadMap(void *field, int map, int layer, int x, int y, int dir, int resume)
+static int hook_LoadMap(void *field, int map, int layer, int x, int y, int dir, int resume)
 {
+    void *game = game_inst();
+    int prevCh = game ? RD(int, game, G_CHAPTER) : -1, prevMap = g_curMap;
+    world_redirect(field, prevCh, prevMap, &map, &x, &y, &dir, resume & 1);
     g_curMap = map;
-    g_origLoadMap(field, map, layer, x, y, dir, resume);
+    if (field) ((SetFlagFn)(g_base + OFF_SETFLAG))(field, 0, EV_ONCE_FLAG, 0);
+    if (map != 1) g_worldTreeId = 0;
+    int r = g_origLoadMap(field, map, layer, x, y, dir, resume);
+    world_tree_fix(field);
+    world_volcano_enter(field, prevCh, prevMap);
     slow_magic_apply();
+    return r;
 }
 
 static void rg_hidden(unsigned char *d)
@@ -3824,11 +4923,31 @@ static void hook_SceneMain(void *field)
 #define OFF_LFORM_GOT  0x45ec50UL
 typedef void (*LFormFn)(void *bc, int form);
 static LFormFn g_origLForm;
+/* 1.1.17: しっぽを落とす敵（キマイラ・トロサウルス・シーレックス・むさぼりウサギ・巨大鳥・金龍・銀龍・プリンプリンセス）だけの編成。
+   どれも編成データの「AUTO を切る」が真。敵は BattleClass+0x6cf0 から16バイトずつ（先頭が敵の番号）、数は +0x6cec */
+static int tail_formation(void *bc)
+{
+    static const short k_tail[] = { 91, 126, 200, 258, 304, 400, 455, 518, 519, 520, 521, 522, 523, 524, 525 };
+    int n = RD(int, bc, 0x6cec);
+    if (n < 1 || n > 8) return 0;
+    for (int i = 0; i < n; i++) {
+        int id = RD(int, bc, 0x6cf0 + i * 16), hit = 0;
+        for (unsigned k = 0; k < sizeof(k_tail) / sizeof(k_tail[0]); k++) if (k_tail[k] == id) { hit = 1; break; }
+        if (!hit) return 0;
+    }
+    return 1;
+}
 static void hook_LForm(void *bc, int form)
 {
+    unsigned char autoWas = bc ? *((unsigned char *)bc + 0x6e35) : 0;
     g_origLForm(bc, form);
     void *game = game_inst();
     if (!game || !bc) return;
+    if (!g_boostLoaded) boost_load();
+    if (g_tailAuto && autoWas && !*((unsigned char *)bc + 0x6e35) && tail_formation(bc)) {
+        *((unsigned char *)bc + 0x6e35) = autoWas;
+        LOGI("auto: kept on for tail formation %d", form);
+    }
     int ch = RD(int, game, G_CHAPTER);
     if ((ch == 0 && form == 189) || (ch == 4 && form == 185) || (ch == 6 && form == 260)) {
         unsigned char *a = (unsigned char *)bc + 0x6e35;
@@ -3978,7 +5097,9 @@ static int hook_GSPX(void *field, int layer)
 static void hook_LoadMI(void *field, unsigned char *data, int off)
 {
     unsigned char *d = data + off;
-    if (off == 0) savept_prepare(data - 4);
+    if (off == 0) { savept_prepare(data - 4); world_rift_prepare(data - 4); world_map1_prepare(data - 4); world_place_prepare(data - 4); }
+    world_map1_tiles(d);
+    world_map_patch(d);
     int W = be16(d + 4), H = be16(d + 6), nl = d[0x15];
     /* v3.33: 無効な層（記述の1バイト目が0）に配列の印（2・3バイト目）が残っていると、LoadMapInfo は配列を用意しないのに
        GetLayerOfPosition(0x3b922c) が印を見て未確保の属性配列(+0x20)の y*W+x を読み、0番地付近で落ちる。
@@ -4734,6 +5855,36 @@ static void hook_BufRel(void *bc)
 
 static int cur_bits(void) { return g_keyBits | g_axisBits | g_cur; }
 
+/* 1.1.16: 入力まわりの記録（コントローラーが途中で効かなくなる件の調べ用）。
+   Java の側（別のスレッド）は数えるだけにして、ログはゲームのスレッド（hook_AppRun）から書く */
+static volatile unsigned g_inKeys, g_inAxes, g_inKeyFrame, g_inAxisFrame;
+static volatile int g_inDev = -9999, g_inKc;
+static volatile unsigned g_noteN[7];
+static volatile int g_noteId[7];
+static void input_log_tick(void)
+{
+    static unsigned seen[7], lastKeys, lastAxes, silentAt;
+    static int lastDev = -9999;
+    static const char *const nm[7] = { 0, "window callback wrapped", "window callback still wrapped", "device added", "device removed", "device changed", 0 };
+    for (int k = 1; k <= 5; k++) {
+        unsigned n = g_noteN[k];
+        if (n != seen[k]) { seen[k] = n; LOGI("input: %s (id %d, count %u)", nm[k], g_noteId[k], n); }
+    }
+    int dev = g_inDev;
+    if (dev != lastDev) { LOGI("input: keys now come from device %d (was %d), keycode %d", dev, lastDev, g_inKc); lastDev = dev; }
+    if (g_frame % 1800) return;
+    unsigned k = g_inKeys, a = g_inAxes;
+    if (k != lastKeys || a != lastAxes) {
+        if (silentAt) LOGI("input: events again after the silence since frame %u", silentAt);
+        LOGI("input: keys %u (last at frame %u, keycode %d, device %d) axes %u (last at frame %u) held %x", k, g_inKeyFrame, g_inKc, dev, a, g_inAxisFrame,
+             (unsigned)(g_keyBits | g_axisBits));
+        lastKeys = k; lastAxes = a; silentAt = 0;
+    } else if (!silentAt) {
+        silentAt = g_inKeyFrame > g_inAxisFrame ? g_inKeyFrame : g_inAxisFrame;
+        LOGI("input: no events since frame %u (keys %u axes %u)", silentAt, k, a);
+    }
+}
+
 static void memories_cost_tick(void *game);
 /* 毎フレーム1回：押した瞬間とリピートを計算し、カーソルを動かしてから元の処理へ */
 static long hook_AppRun(void *self, void *g)
@@ -4763,6 +5914,7 @@ static long hook_AppRun(void *self, void *g)
     }
 
     g_benchTrig = __atomic_exchange_n(&g_benchLatch, 0, __ATOMIC_SEQ_CST);
+    input_log_tick();
     cursor_tick();
     dash_restore();                                /* イベントなどほかの処理が動かす前にも戻しておく */
     if (g_installed) {
@@ -4775,6 +5927,7 @@ static long hook_AppRun(void *self, void *g)
     if (g_installed && (g_frame % 30) == 15) styx_tick();
     if (g_installed && (g_frame % 30) == 20) { void *gm = game_inst(); if (gm) alarm_item(gm); }
     if (g_installed) alarm_frame();
+    if (g_installed) world_tick();
     if (g_installed && (g_frame % 30) == 20) memories_cost_tick(game_inst());
     if (g_installed) reward_rate_tick();
     if (g_installed) menu_step_tick(cur);
@@ -4979,12 +6132,19 @@ static void hook_SMPA(void *game, u8 *m)
 #define MS_SIDE       0x32
 typedef void (*CmmcFn)(void *game, u8 *m);
 static CmmcFn g_origCmmc;
+/* 1.1.16: 光と闇の8人も同じ。歌う・聖剣・竜技・属性耐性は側の印 1（光）、忍術・暗黒剣・踊る・狙う・属性強化は 2（闇）なので、
+   ジョブの統合で覚えた反対の側のコマンドが外れる。作る間だけ側を 3 にする（覚えているかどうかの条件はそのまま働く） */
 static void hook_Cmmc(void *game, u8 *m)
 {
-    if (!game || !m || m != member_at(game, 8) || m[MS_SIDE] != 0) { g_origCmmc(game, m); return; }
+    if (!game || !m) { g_origCmmc(game, m); return; }
+    u8 side = m[MS_SIDE];
+    int hit = m == member_at(game, 8) && side == 0;
+    if (side == 1 || side == 2)
+        for (int i = 0; i < 8 && !hit; i++) hit = m == member_at(game, i);
+    if (!hit) { g_origCmmc(game, m); return; }
     m[MS_SIDE] = 3;
     g_origCmmc(game, m);
-    m[MS_SIDE] = 0;
+    m[MS_SIDE] = side;
 }
 
 static void hook_MLASC(void *game, u8 *m)
@@ -5136,14 +6296,14 @@ static void alarm_item(void *game)
     LOGI("alarm: item %d ready (flags %x)", ALARM_ID, RD(unsigned short, a, 0x20));
 }
 
-static int alarm_tier(int ch, int form)
+static int alarm_tier(int ch, int form, int *maps)
 {
     unsigned key = (unsigned)((ch << 16) | (form & 0xffff)) << 2;
     int lo = 0, hi = (int)(sizeof(k_alarmTab) / sizeof(k_alarmTab[0])) - 1;
     while (lo <= hi) {
         int m = (lo + hi) / 2;
         unsigned v = k_alarmTab[m] & ~3u;
-        if (v == key) return (int)(k_alarmTab[m] & 3);
+        if (v == key) { *maps = k_alarmMaps[m]; return (int)(k_alarmTab[m] & 3); }
         if (v < key) lo = m + 1; else hi = m - 1;
     }
     return 0;
@@ -5165,7 +6325,7 @@ static int alarm_scan(void *game, void *field, int lg, int *form)
     int x = ((RefPartyFn)(g_base + OFF_REFPARTY))(field, 0, 1, 1), y = ((RefPartyFn)(g_base + OFF_REFPARTY))(field, 0, 1, 2);
     int ch = RD(int, game, G_CHAPTER);
     int here = 0;
-    int bestT = 9, bestA = 1 << 30, bestW = 1 << 30, bestI = -1, ties = 0;     /* 今いる区画の対象 */
+    int bestT = 9, bestA = 1 << 30, bestM = 1 << 30, bestW = 1 << 30, bestI = -1, ties = 0;     /* 今いる区画の対象 */
     int lowW = 1 << 30, lowI = -1, lowTies = 0;                /* マップ全体で一番重みの低い行 */
     for (int i = 0; i < n && i < 64; i++) {
         int *r = e + i * 6;
@@ -5174,11 +6334,12 @@ static int alarm_scan(void *game, void *field, int lg, int *form)
         int in = x >= r[2] && x <= r[4] && y >= r[3] && y <= r[5];
         if (in) here = 1;
         if (!lg) { if (here) break; continue; }
-        int t = alarm_tier(ch, f);
-        /* 1.1-pre6: 同じ段では区画の狭い方（その場所でしか出ない敵）を先に、同じ広さなら重みの低い方 */
+        int mp = 255, t = alarm_tier(ch, f, &mp);
+        /* 1.1-pre6: 同じ段では区画の狭い方（その場所でしか出ない敵）を先に、同じ広さなら重みの低い方
+           1.1.34: 同じ広さなら、まず出るマップの少ない方（ブルトガング城の金龍の部屋では、城じゅうに出るマジックポットより金龍） */
         int ar = (r[4] - r[2] + 1) * (r[5] - r[3] + 1);
-        if (in && t && (t < bestT || (t == bestT && (ar < bestA || (ar == bestA && w < bestW))))) { bestT = t; bestA = ar; bestW = w; bestI = i; ties = 1; }
-        else if (in && t && t == bestT && ar == bestA && w == bestW && alarm_rand() % (unsigned)++ties == 0) bestI = i;
+        if (in && t && (t < bestT || (t == bestT && (ar < bestA || (ar == bestA && (mp < bestM || (mp == bestM && w < bestW))))))) { bestT = t; bestA = ar; bestM = mp; bestW = w; bestI = i; ties = 1; }
+        else if (in && t && t == bestT && ar == bestA && mp == bestM && w == bestW && alarm_rand() % (unsigned)++ties == 0) bestI = i;
         if (w < lowW) { lowW = w; lowI = i; lowTies = 1; }
         else if (w == lowW && alarm_rand() % (unsigned)++lowTies == 0) lowI = i;
     }
@@ -5726,13 +6887,17 @@ static WItemFn p_WAddItem, p_WRemoveItem;
 static SetUMsgFn p_SetUMsg;
 static DrawLDFn p_DrawLD;
 static const char *const k_boostOpt[7] = { "0", "0.5", "1", "1.5", "2", "3", "4" };
-static const char *const k_boostRowU8[3] = { "獲得経験値", "獲得ギル", "獲得AP" };
-static const char *const k_boostRowSJ[3] = { "\x8a\x6c\x93\xbe\x8c\x6f\x8c\xb1\x92\x6c", "\x8a\x6c\x93\xbe\x83\x4d\x83\x8b", "\x8a\x6c\x93\xbe" "AP" };
-static const char *const k_boostHelpU8[3] = { "戦闘で手に入る経験値の倍率を選べます", "戦闘で手に入るギルの倍率を選べます", "戦闘で手に入るAPの倍率を選べます" };
-static const char *const k_boostHelpSJ[3] = {
+static const char *const k_boostRowU8[4] = { "獲得経験値", "獲得ギル", "獲得AP", "しっぽ戦のAUTO" };
+static const char *const k_boostRowSJ[4] = { "\x8a\x6c\x93\xbe\x8c\x6f\x8c\xb1\x92\x6c", "\x8a\x6c\x93\xbe\x83\x4d\x83\x8b", "\x8a\x6c\x93\xbe" "AP", "\x82\xb5\x82\xc1\x82\xdb\x90\xed\x82\xcc" "AUTO" };
+static const char *const k_tailOptU8[2] = { "解除", "継続" };
+static const char *const k_tailOptSJ[2] = { "\x89\xf0\x8f\x9c", "\x8c\x70\x91\xb1" };
+static const char *const k_boostHelpU8[4] = { "戦闘で手に入る経験値の倍率を選べます", "戦闘で手に入るギルの倍率を選べます", "戦闘で手に入るAPの倍率を選べます",
+    "しっぽを落とすモンスターとの戦闘でAUTOを解除するかどうかを設定できます" };
+static const char *const k_boostHelpSJ[4] = {
     "\x90\xed\x93\xac\x82\xc5\x8e\xe8\x82\xc9\x93\xfc\x82\xe9\x8c\x6f\x8c\xb1\x92\x6c\x82\xcc\x94\x7b\x97\xa6\x82\xf0\x91\x49\x82\xd7\x82\xdc\x82\xb7",
     "\x90\xed\x93\xac\x82\xc5\x8e\xe8\x82\xc9\x93\xfc\x82\xe9\x83\x4d\x83\x8b\x82\xcc\x94\x7b\x97\xa6\x82\xf0\x91\x49\x82\xd7\x82\xdc\x82\xb7",
-    "\x90\xed\x93\xac\x82\xc5\x8e\xe8\x82\xc9\x93\xfc\x82\xe9" "AP" "\x82\xcc\x94\x7b\x97\xa6\x82\xf0\x91\x49\x82\xd7\x82\xdc\x82\xb7" };
+    "\x90\xed\x93\xac\x82\xc5\x8e\xe8\x82\xc9\x93\xfc\x82\xe9" "AP" "\x82\xcc\x94\x7b\x97\xa6\x82\xf0\x91\x49\x82\xd7\x82\xdc\x82\xb7",
+    "\x82\xb5\x82\xc1\x82\xdb\x82\xf0\x97\x8e\x82\xc6\x82\xb7\x83\x82\x83\x93\x83\x58\x83\x5e\x81\x5b\x82\xc6\x82\xcc\x90\xed\x93\xac\x82\xc5" "AUTO" "\x82\xf0\x89\xf0\x8f\x9c\x82\xb7\x82\xe9\x82\xa9\x82\xc7\x82\xa4\x82\xa9\x82\xf0\x90\xdd\x92\xe8\x82\xc5\x82\xab\x82\xdc\x82\xb7" };
 static const char k_boostTitleU8[] = "コンフィグ４", k_boostTitleSJ[] = "\x83\x52\x83\x93\x83\x74\x83\x42\x83\x4f\x82\x53";
 
 static int boost_parts_ok(void) { return p_Znwm && p_BtnCtor && p_WAddItem && p_WRemoveItem && p_WGetItem; }
@@ -5758,7 +6923,7 @@ static void boost_set_sel(void *b, int sel)
    見出しは [0x80]=0x41c0000000000011（左寄せ・字の位置）、[0x70]=14、[0xb7]=0。[0xb4]=1 の行が明るくなり、説明もその行のものを出す */
 static void boost_row_hl(void *w, int arow)
 {
-    for (int r = 0; r < 3; r++) { u8 *row = (u8 *)p_WGetItem(w, BOOST_ROW + r); if (row) row[0xb4] = (u8)(r == arow); }
+    for (int r = 0; r < 4; r++) { u8 *row = (u8 *)p_WGetItem(w, BOOST_ROW + r); if (row) row[0xb4] = (u8)(r == arow); }
 }
 
 /* InitMenuItemCtrl(2) のあと。タブ4はどのページにも足す。4ページ目なら3ページ目の中身を外して入れ替える */
@@ -5773,9 +6938,10 @@ static void boost_build(void *mc)
     if (!g_boostLoaded) boost_load();
     if (RD(int, mc, 0x28) != 2) g_boostPage = 0;
     void *tab4 = boost_button(w, 6, BOOST_TAB, "4", 224, 341, 64, 40);
-    boost_set_sel(tab4, g_boostPage);
+    int page2 = RD(int, mc, 0x28) == 2;
+    boost_set_sel(tab4, page2 && !g_boostPage);
+    if (page2 && !g_boostPage) boost_set_sel(tab3, 0);   /* もともとの3ページ目はタブ4として見せる */
     if (!g_boostPage) return;
-    boost_set_sel(tab3, 0);
     void *rm[96]; int nrm = 0;
     for (u8 *node = *(u8 **)((u8 *)w + 0x20); node && nrm < 96; node = *(u8 **)node) {
         u8 *it = *(u8 **)(node + 0x10);
@@ -5785,7 +6951,7 @@ static void boost_build(void *mc)
     }
     for (int i = 0; i < nrm; i++) p_WRemoveItem(w, rm[i]);
     int sj = g_sjis == 1;
-    for (int r = 0; r < 3; r++) {
+    for (int r = 0; r < 4; r++) {
         int ry = 74 + 65 * r;
         u8 *row = (u8 *)boost_button(w, 7, BOOST_ROW + r, LOCAL_TEXT(game, k_boostRowSJ[r], k_boostRowU8[r], sj), 2, ry, 636, 65);
         u8 *seg = (u8 *)p_Znwm(0xc0);
@@ -5801,12 +6967,14 @@ static void boost_build(void *mc)
             *(int *)(row + 0x70) = 14;
             row[0xb4] = (u8)(r == 0);
         }
-        for (int k = 0; k < 7; k++) {
-            u8 *b = (u8 *)boost_button(w, 6, BOOST_OPT + r * 8 + k, k_boostOpt[k], 222 + 53 * k, ry + 8, 46, 49);
+        for (int k = 0; k < (r < 3 ? 7 : 2); k++) {
+            /* 4行目（しっぽ戦のAUTO）は2択。コンフィグ2の2択と同じ位置・大きさ */
+            u8 *b = r < 3 ? (u8 *)boost_button(w, 6, BOOST_OPT + r * 8 + k, k_boostOpt[k], 222 + 53 * k, ry + 8, 46, 49)
+                          : (u8 *)boost_button(w, 6, BOOST_OPT + r * 8 + k, LOCAL_TEXT(game, k_tailOptSJ[k], k_tailOptU8[k], sj), 255 + 147 * k, ry + 8, 138, 49);
             if (!b) continue;
             b[0x13] = 1;
             *(int *)(b + 0x70) = 14;
-            boost_set_sel(b, g_boost[r] == k);
+            boost_set_sel(b, r < 3 ? g_boost[r] == k : g_tailAuto == k);
         }
     }
     LOGI("boost: page built (removed %d)", nrm);
@@ -5818,11 +6986,22 @@ static void hook_ConfigF(void *mc)
     void *w = RDP(mc, 0xc20);
     if (!w || RD(int, w, 0x40) != 1) return;
     int id = RD(int, w, 0x44);
-    if (id == BOOST_TAB) {
-        if (g_boostPage && RD(int, mc, 0x28) == 2) return;
-        g_boostPage = 1;
+    if (id == BOOST_TAB || id == 0x18f) {
+        /* タブ4＝もともとの3ページ目、タブ3＝追加したページ。どちらもゲームのページは 2 なので、
+           2 にいる間のタブ3はゲームが何もしない（ほかのページから押したときは ResetWidget の中で番号が消え、ここへ来ない） */
+        int want = id == 0x18f;
+        if (g_boostPage == want && RD(int, mc, 0x28) == 2) return;
+        g_boostPage = want;
         *(int *)((u8 *)mc + 0x28) = 2;
         if (g_origRW) hook_RW(mc, 1, 1); else if (p_ResetWidget) p_ResetWidget(mc, 1, 1);
+        return;
+    }
+    if (g_boostPage && id >= BOOST_OPT + 24 && id < BOOST_OPT + 26) {
+        int k = id - BOOST_OPT - 24;
+        if (g_tailAuto != k) { g_tailAuto = k; boost_save(); }
+        for (int j = 0; j < 2; j++) boost_set_sel(p_WGetItem(w, BOOST_OPT + 24 + j), j == k);
+        boost_row_hl(w, 3);
+        LOGI("boost: tail auto -> %d", k);
         return;
     }
     if (g_boostPage && id >= BOOST_OPT && id < BOOST_OPT + 24 && (id - BOOST_OPT) % 8 < 7) {
@@ -5836,25 +7015,29 @@ static void hook_ConfigF(void *mc)
 
 static void hook_DrawConf(void *mc, void *g)
 {
-    if (!g_boostPage || RD(int, mc, 0x28) != 2) { g_origDrawConf(mc, g); return; }
+    if (RD(int, mc, 0x28) != 2) { g_origDrawConf(mc, g); return; }
     void *game = game_inst();
+    if (!g_boostPage) {   /* もともとの3ページ目：見出しだけ「コンフィグ４」にする */
+        char **t = game ? *(char ***)((u8 *)game + G_SYSMSG) : 0;
+        char *sv = t ? t[519] : 0;
+        if (t) t[519] = (char *)LOCAL_TEXT(game, k_boostTitleSJ, k_boostTitleU8, g_sjis == 1);
+        g_origDrawConf(mc, g);
+        if (t) t[519] = sv;
+        return;
+    }
     void *w = RDP(mc, 0xc20);
     int sj = g_sjis == 1, hrow = -1;
     if (w) {
         u8 *act = *(u8 **)((u8 *)w + 0x8);
         if (act) {
             int id = *(int *)(act + 8), arow = -1;
-            if (id >= BOOST_ROW && id < BOOST_ROW + 3) arow = id - BOOST_ROW;
-            if (id >= BOOST_OPT && id < BOOST_OPT + 24) arow = (id - BOOST_OPT) / 8;
+            if (id >= BOOST_ROW && id < BOOST_ROW + 4) arow = id - BOOST_ROW;
+            if (id >= BOOST_OPT && id < BOOST_OPT + 32) arow = (id - BOOST_OPT) / 8;
             if (arow >= 0) boost_row_hl(w, arow);
         }
-        for (int r = 0; r < 3; r++) { u8 *row = (u8 *)p_WGetItem(w, BOOST_ROW + r); if (row && row[0xb4]) hrow = r; }
+        for (int r = 0; r < 4; r++) { u8 *row = (u8 *)p_WGetItem(w, BOOST_ROW + r); if (row && row[0xb4]) hrow = r; }
     }
-    char **tbl = game ? *(char ***)((u8 *)game + G_SYSMSG) : 0;
-    char *save = tbl ? tbl[519] : 0;
-    if (tbl) tbl[519] = (char *)LOCAL_TEXT(game, k_boostTitleSJ, k_boostTitleU8, sj);
-    g_origDrawConf(mc, g);
-    if (tbl) tbl[519] = save;
+    g_origDrawConf(mc, g);   /* 見出しはゲームの「コンフィグ３」のまま */
     if (hrow >= 0 && game && p_SetUMsg && p_DrawLD && p_SetColor) {
         p_SetColor(game, -1);
         p_SetUMsg(game, 0, LOCAL_TEXT(game, k_boostHelpSJ[hrow], k_boostHelpU8[hrow], sj));
@@ -6034,6 +7217,146 @@ static void form_after(void *mc)
         r[0xb9] = (u8)(mode == 1 && pick == i);
         r[0xbb] = 0;
     }
+}
+
+/* ---------- 1.1.20: 戦闘に出さない枠 ----------
+   先頭の5枠のそれぞれに「戦闘に出さない」の印を付けられる（files/fflmod_rest.txt に枠のビットで保存。印は枠の位置に付く）。
+   戦闘がパーティを読むのは BattleClass::InitBtlPlayerParam だけで、枠 i の人を行動データ i（＝立ち位置 i）に入れ、
+   空き枠（-1）は飛ばす。その間だけ印の枠を -1 に見せ、終わったら戻す。パーティのデータは変えない。
+   物語が出るメンバーを決めている戦闘（BattleClass +0x7de8+0xdd0 の一覧がある）と、
+   出す枠に戦える人（戦闘不能 0x80・石化 0x40 でない人）がいないときは、印を無視する。
+   編成画面：カーソルの行で L2/R2 を押すと切り替え。印の行は6人目以降と同じ暗い色（行 +0xbb=0） */
+#define OFF_IBPP_FUNC 0x399798UL      /* BattleClass::InitBtlPlayerParam() */
+#define OFF_IBPP_GOT  0x45e2b8UL
+#define REST_FILE "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ffl_gp/files/fflmod_rest.txt"
+typedef void (*IbppFn)(void *bc);
+static IbppFn g_origIbpp;
+static int g_rest = -1;               /* 枠 0〜4 のビット。-1=まだ読んでいない */
+
+static void rest_load(void)
+{
+    g_rest = 0;
+    int fd = open(REST_FILE, 0);
+    if (fd < 0) return;
+    char b[8];
+    long r = read(fd, b, sizeof(b));
+    close(fd);
+    int v = 0, any = 0;
+    for (long i = 0; i < r && b[i] >= '0' && b[i] <= '9'; i++) { v = v * 10 + (b[i] - '0'); any = 1; }
+    if (any) g_rest = v & 0x1f;
+    LOGI("rest: loaded %x", g_rest);
+}
+
+static void rest_save(void)
+{
+    char b[4];
+    int p = 0, v = g_rest & 0x1f;
+    if (v >= 10) b[p++] = (char)('0' + v / 10);
+    b[p++] = (char)('0' + v % 10);
+    b[p++] = '\n';
+    int fd = open(REST_FILE, 0x241 /* O_WRONLY|O_CREAT|O_TRUNC */, 0660);
+    if (fd < 0) { LOGE("rest: cannot save"); return; }
+    if (write(fd, b, p) != p) LOGE("rest: write failed");
+    close(fd);
+}
+
+/* 印が mask のとき、出す枠（0〜4）に戦える人がいるか */
+static int rest_alive(void *game, const int *ids, int mask)
+{
+    for (int s = 0; s < 5; s++) {
+        if ((mask >> s) & 1) continue;
+        int id = ids[s];
+        if (id < 0 || id >= 24) continue;
+        if (!(RD(u8, (u8 *)((uintptr_t)game + 0x1a180 + (uintptr_t)id * 0x4c4), 0x120) & 0xc0)) return 1;
+    }
+    return 0;
+}
+
+static void hook_Ibpp(void *bc)
+{
+    if (g_rest < 0) rest_load();
+    void *game = game_inst();
+    int *ids = (g_rest && game && p_GetMemberIDList) ? p_GetMemberIDList(game) : 0;
+    if (!ids || !bc || RDP(bc, 0x7de8 + 0xdd0) || !rest_alive(game, ids, g_rest)) {
+        if (ids) LOGI("rest: %x ignored for this battle", g_rest);
+        g_origIbpp(bc);
+        return;
+    }
+    int keep[5];
+    for (int s = 0; s < 5; s++) {
+        keep[s] = ids[s];
+        if ((g_rest >> s) & 1) ids[s] = -1;
+    }
+    g_origIbpp(bc);
+    for (int s = 0; s < 5; s++) ids[s] = keep[s];
+    LOGI("rest: battle without slots %x", g_rest);
+}
+
+static void rest_form(void *mc, int trig)
+{
+    if (!g_origIbpp || RD(int, mc, MC_MENU) != MENU_FORMATION) return;
+    if (g_rest < 0) rest_load();
+    u8 *L = form_list(mc);
+    if (!L) return;
+    void *game = game_inst();
+    if (trig && game && p_GetMemberIDList && g_curC.item == (void *)L && g_curC.sub >= 0 && g_curC.sub < 5 &&
+        g_frame - g_curFrame <= 5 && RD(int, mc, MC_FORMSEL) == 0) {
+        int nv = g_rest ^ (1 << g_curC.sub);
+        if (!((nv >> g_curC.sub) & 1) || rest_alive(game, p_GetMemberIDList(game), nv)) {
+            g_rest = nv;
+            rest_save();
+            if (p_ReserveSE) p_ReserveSE((void *)((uintptr_t)game + 0xb0), 1);
+            LOGI("rest: slot %d -> %x", g_curC.sub, g_rest);
+        } else LOGI("rest: slot %d refused (nobody left to fight)", g_curC.sub);
+    }
+    int n = RD(int, L, 0xac);
+    u8 **rows = (u8 **)RDP(L, 0xb0);
+    if (!rows) return;
+    for (int i = 0; i < 5 && i < n; i++)
+        if (rows[i]) rows[i][0xbb] = (u8)!((g_rest >> i) & 1);
+}
+
+/* 1.1.21: Ｆアビリティの閃き（BattleClass::CheckInvokeFusion(BTLACT&, int 種類, int 番号)）。
+   表は GameClass+0x4ddf8（12バイトずつ、+0 覚える技、+2 確率/256）、数は +0x4ddf0。
+   光と闇の8人のうち、行動する本人がまだ覚えておらず、ほかの誰か（控えも含む）が覚えているものは、
+   呼ぶ間だけ確率を 255 にする。外れたら（1/256）、それ以外の確率を 0 にしてもう一度だけ呼ぶ。終わったら元に戻す。
+   元の2つの技の条件（片方を使い、もう片方も本人が使える）はゲームのまま */
+#define OFF_CIF_FUNC 0x3a2028UL
+#define OFF_CIF_GOT  0x45eba0UL
+#define G_FUSION_N   0x4ddf0
+#define G_FUSION     0x4ddf8
+typedef int (*CifFn)(void *bc, u8 *act, int type, int id);
+static CifFn g_origCif;
+static int hook_Cif(void *bc, u8 *act, int type, int id)
+{
+    u8 *g = (u8 *)game_inst();
+    u8 *m = act ? (u8 *)RDP(act, 8) : 0;
+    u8 *tab = g ? (u8 *)RDP(g, G_FUSION) : 0;
+    int n = g ? RD(int, g, G_FUSION_N) : 0;
+    int self = m ? (signed char)m[0x30] : -1;
+    if (!tab || n < 1 || n > 64 || self < 0 || self > 7 || m != member_at(g, self))
+        return g_origCif(bc, act, type, id);
+    u8 saved[64], up[64];
+    int any = 0;
+    for (int k = 0; k < n; k++) {
+        int res = RD(short, tab, k * 12);
+        saved[k] = tab[k * 12 + 2];
+        up[k] = 0;
+        if (res < 1 || res > 255 || !saved[k] || bit_get(m + MS_MAGIC, res)) continue;
+        for (int i = 0; i < 8 && !up[k]; i++)
+            if (i != self && bit_get(member_at(g, i) + MS_MAGIC, res)) up[k] = 1;
+        if (up[k]) { tab[k * 12 + 2] = 255; any = 1; }
+    }
+    int r = g_origCif(bc, act, type, id);
+    if (r <= 0 && any) {
+        for (int k = 0; k < n; k++) if (!up[k]) tab[k * 12 + 2] = 0;
+        r = g_origCif(bc, act, type, id);
+    }
+    for (int k = 0; k < n; k++) tab[k * 12 + 2] = saved[k];
+    if (r > 0)
+        for (int k = 0; k < n; k++)
+            if (up[k] && RD(short, tab, k * 12) == r) { LOGI("fusion: member %d learns %d (someone else already has it)", self, r); break; }
+    return r;
 }
 
 /* ---------- 差し込み ---------- */
@@ -6279,6 +7602,10 @@ void Java_com_square_1enix_android_1googleplay_ffl_1gp_FFLMod_install(void *env,
         { OFF_MOVECTRL_GOT, OFF_MOVECTRL_FUNC, (uintptr_t)hook_MoveCtrl,   (void **)&g_origMoveCtrl, "MoveCharaControl", 0 },
         { OFF_SETACT_GOT,   OFF_SETACT_FUNC,   (uintptr_t)hook_SetAct,     (void **)&g_origSetAct,  "SetCharaAction", 0 },
         { OFF_LOADEV_GOT,   OFF_LOADEV_FUNC,   (uintptr_t)hook_LoadEv,     (void **)&g_origLoadEv,  "LoadEventData", 0 },
+        { OFF_GMD1_GOT,     OFF_GMD1_FUNC,     (uintptr_t)hook_Gmd1,       (void **)&g_origGmd1,    "GetMessageData", 0 },
+        { OFF_GMD2_GOT,     OFF_GMD2_FUNC,     (uintptr_t)hook_Gmd2,       (void **)&g_origGmd2,    "GetMessageData2", 0 },
+        { OFF_GMN_GOT,      OFF_GMN_FUNC,      (uintptr_t)hook_Gmn,        (void **)&g_origGmn,     "GetMessageNameData", 0 },
+        { OFF_GMAPNAME_GOT, OFF_GMAPNAME_FUNC, (uintptr_t)hook_GMapName,   (void **)&g_origGMapName, "GetMapName", 0 },
         { OFF_LOADMI_GOT,   OFF_LOADMI_FUNC,   (uintptr_t)hook_LoadMI,     (void **)&g_origLoadMI,  "LoadMapInfo", 0 },
         { OFF_LOADMAP_GOT,  OFF_LOADMAP_FUNC,  (uintptr_t)hook_LoadMap,    (void **)&g_origLoadMap, "LoadMap", 0 },
         { OFF_CMP_GOT,      OFF_CMP_FUNC,      (uintptr_t)hook_CMP,        (void **)&g_origCMP,     "CheckMovePass", 0 },
@@ -6318,6 +7645,8 @@ void Java_com_square_1enix_android_1googleplay_ffl_1gp_FFLMod_install(void *env,
         { OFF_DMI_GOT,      OFF_DMI_FUNC,      (uintptr_t)hook_Dmi,        (void **)&g_origDmi,     "DrawMenuItem", 0 },
         { OFF_SHOP_GOT,     OFF_SHOP_FUNC,     (uintptr_t)hook_Shop,       (void **)&g_origShop,    "ScriptShop", 0 },
         { OFF_SENC_GOT,     OFF_SENC_FUNC,     (uintptr_t)hook_SEnc,       (void **)&g_origSEnc,    "ScriptEncount", 0 },
+        { OFF_IBPP_GOT,     OFF_IBPP_FUNC,     (uintptr_t)hook_Ibpp,       (void **)&g_origIbpp,    "InitBtlPlayerParam", 0 },
+        { OFF_CIF_GOT,      OFF_CIF_FUNC,      (uintptr_t)hook_Cif,        (void **)&g_origCif,     "CheckInvokeFusion", 0 },
         /* 1.0-pre3: 本当のワイド表示（末尾の9つ。SetViewPort［22］と合わせて全部そろったときだけ入れる） */
         { OFF_MSVP_GOT,     OFF_MSVP_FUNC,     (uintptr_t)hook_MSVP,       (void **)&g_origMSVP,    "MainScene::SetViewPort", 0 },
         { OFF_S2DM_GOT,     OFF_S2DM_FUNC,     (uintptr_t)hook_S2DM,       (void **)&g_origS2DM,    "Set2DModeMatrix", 0 },
@@ -6374,7 +7703,7 @@ void Java_com_square_1enix_android_1googleplay_ffl_1gp_FFLMod_install(void *env,
     else { wide_escape_patch(); wide_panel_patch(); }   /* 1.0-pre3: ワイド表示ではフィールドを広く描く（遠景は hook_DrawFar で伸ばす） */
     menu_step_init();
     g_installed = 1;
-    english_install(h);
+    english_install(h, *(volatile uintptr_t *)(base + OFF_GMAPNAME_GOT) == (uintptr_t)hook_GMapName);
     if (wideOk) display_install(h);
     LOGI("installed v" FFLMOD_VERSION ": base=%lx cursor=%d", base, cursorOk);
     import_save();
@@ -6404,6 +7733,7 @@ static int key_to_bit(int kc)
 int Java_com_square_1enix_android_1googleplay_ffl_1gp_FFLMod_nativeKey(void *env, void *cls, int keycode, int action)
 {
     (void)env; (void)cls;
+    g_inKeys++; g_inKeyFrame = g_frame; g_inKc = keycode;
     int bit = key_to_bit(keycode);
     if (bit) {
         if (action == 0)      { g_keyBits |= bit; __atomic_or_fetch(&g_latch, bit, __ATOMIC_SEQ_CST); }
@@ -6441,6 +7771,7 @@ int Java_com_square_1enix_android_1googleplay_ffl_1gp_FFLMod_nativeKey(void *env
 void Java_com_square_1enix_android_1googleplay_ffl_1gp_FFLMod_nativeAxis(void *env, void *cls, float x, float y, float hx, float hy)
 {
     (void)env; (void)cls;
+    g_inAxes++; g_inAxisFrame = g_frame;
     const float t = 0.5f;
     int b = 0;
     if (x < -t || hx < -t) b |= K_LEFT;
@@ -6448,6 +7779,16 @@ void Java_com_square_1enix_android_1googleplay_ffl_1gp_FFLMod_nativeAxis(void *e
     if (y < -t || hy < -t) b |= K_UP;
     if (y >  t || hy >  t) b |= K_DOWN;
     g_axisBits = b;
+}
+
+/* 1.1.16: 入力まわりの出来事を数える（FFLMod.note）。kind 6 はキーが来た機器の番号 */
+void Java_com_square_1enix_android_1googleplay_ffl_1gp_FFLMod_nativeNote(void *env, void *cls, int kind, int id)
+{
+    (void)env; (void)cls;
+    if (kind == 6) { g_inDev = id; return; }
+    if (kind < 1 || kind > 5) return;
+    g_noteId[kind] = id;
+    g_noteN[kind]++;
 }
 
 void Java_com_square_1enix_android_1googleplay_ffl_1gp_FFLMod_nativeReset(void *env, void *cls)

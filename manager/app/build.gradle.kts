@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.fflmod.fflmod"
         minSdk = 24
         targetSdk = 34
-        versionCode = 12
-        versionName = "1.1.15-en1"
+        versionCode = 13
+        versionName = "1.1.38-en1"
     }
 
     // 公開用の署名。鍵は GitHub の Secrets から release ワークフローが渡す（リポジトリには入れない）。
@@ -24,7 +24,7 @@ android {
                 storeFile = file(ksFile)
                 storeType = "PKCS12"
                 storePassword = System.getenv("FFLMOD_KEYSTORE_PASSWORD")
-                keyAlias = "fflmod-manager"
+                keyAlias = System.getenv("FFLMOD_KEY_ALIAS") ?: "fflmod-manager"
                 keyPassword = System.getenv("FFLMOD_KEYSTORE_PASSWORD")
             }
         }

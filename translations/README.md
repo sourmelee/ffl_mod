@@ -20,7 +20,7 @@ that expression intact.
 
 | Category | Unique entries | Meaning |
 | --- | ---: | --- |
-| in_game | 23 | Native mod-added names, labels, ability descriptions, and help |
+| in_game | 32 | Native mod-added names, labels, ability descriptions, and help |
 | manager | 68 | Manager UI, messages, errors, and application label |
 | save_dialog | 19 | Injected save import/export UI and messages |
 
@@ -54,7 +54,7 @@ The catalog is an inventory of direct Japanese source strings. A separate
 inspection decoded the bundled field-script arrays and resolved six Japanese-only
 moogle passages plus one speaker label from existing base data; see
 `asset_review/README.md` and `asset_review/restored_dialogue.csv` for the extracted
-text and draft English. These entries are separate from the 110 source strings.
+text and draft English. These entries are separate from the 119 source strings.
 Text referenced by a message ID or copied from the base game is not newly
 supplied literal text and is not extracted by the source-string tool.
 For example, `jp_text_fix` changes a digit in an existing game message; it does
