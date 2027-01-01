@@ -1740,6 +1740,60 @@
     ]
   },
   {
+    "id": "mods-snapshot",
+    "category": "manager",
+    "japanese": "有効なパックをFFArchitectへ書き出す",
+    "english": "Export enabled packs to FFArchitect",
+    "occurrences": [
+      {"file": "manager/app/src/main/java/io/github/fflmod/fflmod/ModsActivity.kt", "line": 107, "encoding": "utf-8", "symbol": ""}
+    ]
+  },
+  {
+    "id": "mods-export-one",
+    "category": "manager",
+    "japanese": "このパックをFFArchitectへ書き出す",
+    "english": "Export this pack to FFArchitect",
+    "occurrences": [
+      {"file": "manager/app/src/main/java/io/github/fflmod/fflmod/ModsActivity.kt", "line": 126, "encoding": "utf-8", "symbol": ""}
+    ]
+  },
+  {
+    "id": "mods-snapshot-info",
+    "category": "manager",
+    "japanese": "選択した内容と現在のスイッチを含むプライベートな.pakを書き出します。元のゲームファイルが含まれる場合があるため、ローカルに保管してください。ToolsのFFArchitectで開けます。組み込み機能はスイッチとして保存されます。",
+    "english": "Exports a private .pak with the selected content and current switches. Keep it local because it may contain original game files. Open it in FFArchitect under Tools. Built-in features are saved as switches.",
+    "occurrences": [
+      {"file": "manager/app/src/main/java/io/github/fflmod/fflmod/ModsActivity.kt", "line": 238, "encoding": "utf-8", "symbol": ""}
+    ]
+  },
+  {
+    "id": "mods-exported",
+    "category": "manager",
+    "japanese": "FFArchitect用スナップショットを保存しました。",
+    "english": "FFArchitect snapshot saved.",
+    "occurrences": [
+      {"file": "manager/app/src/main/java/io/github/fflmod/fflmod/ModsActivity.kt", "line": 243, "encoding": "utf-8", "symbol": ""}
+    ]
+  },
+  {
+    "id": "mods-restore",
+    "category": "manager",
+    "japanese": "スイッチ付きで現在の設定を置き換えます。このスナップショットでオフになっている機能: %1$s",
+    "english": "With switches replaces your current settings. Features switched off in this snapshot: %1$s",
+    "occurrences": [
+      {"file": "manager/app/src/main/java/io/github/fflmod/fflmod/ModsActivity.kt", "line": 246, "encoding": "utf-8", "symbol": ""}
+    ]
+  },
+  {
+    "id": "mods-restore-button",
+    "category": "manager",
+    "japanese": "スイッチ付き",
+    "english": "With switches",
+    "occurrences": [
+      {"file": "manager/app/src/main/java/io/github/fflmod/fflmod/ModsActivity.kt", "line": 247, "encoding": "utf-8", "symbol": ""}
+    ]
+  },
+  {
     "id": "save-dialog-4d7c60b538",
     "category": "save_dialog",
     "japanese": "セーブデータが見つかりません。ゲームで一度セーブしてから書き出してください。",

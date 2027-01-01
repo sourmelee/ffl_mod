@@ -69,10 +69,10 @@
     <string name="manager_c0aca8b5e6">"Too many redirects: %1$s"</string>
     <string name="manager_6f92cf3c15">"Updated to fflmod %1$s."</string>
     <string name="manager_bd23c7dc4a">"Installed fflmod %1$s.\nTo import your save data, select \"Import save\"."</string>
-    <string name="mods_snapshot">Export enabled packs to FFArchitect</string>
-    <string name="mods_export_one">Export this pack to FFArchitect</string>
-    <string name="mods_snapshot_info">Exports a private .pak with the selected content and current switches. Keep it local because it may contain original game files. Open it in FFArchitect under Tools. Built-in features are saved as switches.</string>
-    <string name="mods_exported">FFArchitect snapshot saved.</string>
-    <string name="mods_restore">With switches replaces your current settings. Features switched off in this snapshot: %1$s</string>
-    <string name="mods_restore_button">With switches</string>
+    <string name="mods_snapshot" formatted="false">"Export enabled packs to FFArchitect"</string>
+    <string name="mods_export_one" formatted="false">"Export this pack to FFArchitect"</string>
+    <string name="mods_snapshot_info" formatted="false">"Exports a private .pak with the selected content and current switches. Keep it local because it may contain original game files. Open it in FFArchitect under Tools. Built-in features are saved as switches."</string>
+    <string name="mods_exported" formatted="false">"FFArchitect snapshot saved."</string>
+    <string name="mods_restore">"With switches replaces your current settings. Features switched off in this snapshot: %1%1$s"</string>
+    <string name="mods_restore_button" formatted="false">"With switches"</string>
 </resources>

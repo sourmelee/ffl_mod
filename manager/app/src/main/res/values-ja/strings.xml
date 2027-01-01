@@ -69,4 +69,10 @@
     <string name="manager_c0aca8b5e6">"転送先が多すぎます: %1$s"</string>
     <string name="manager_6f92cf3c15">"fflmod %1$s に更新しました。"</string>
     <string name="manager_bd23c7dc4a">"fflmod %1$s を導入しました。\nセーブを取り込むときは「セーブを取り込む」を押してください。"</string>
+    <string name="mods_snapshot" formatted="false">"有効なパックをFFArchitectへ書き出す"</string>
+    <string name="mods_export_one" formatted="false">"このパックをFFArchitectへ書き出す"</string>
+    <string name="mods_snapshot_info" formatted="false">"選択した内容と現在のスイッチを含むプライベートな.pakを書き出します。元のゲームファイルが含まれる場合があるため、ローカルに保管してください。ToolsのFFArchitectで開けます。組み込み機能はスイッチとして保存されます。"</string>
+    <string name="mods_exported" formatted="false">"FFArchitect用スナップショットを保存しました。"</string>
+    <string name="mods_restore">"スイッチ付きで現在の設定を置き換えます。このスナップショットでオフになっている機能: %1%1$s"</string>
+    <string name="mods_restore_button" formatted="false">"スイッチ付き"</string>
 </resources>

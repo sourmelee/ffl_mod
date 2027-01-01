@@ -112,7 +112,7 @@ function format(text, args) {
 }
 const xml = s => s.replaceAll('\\', '\\\\').replaceAll('\n', '\\n').replaceAll('\r', '\\r').replaceAll('\t', '\\t')
   .replaceAll("'", "\\'").replaceAll('"', '\\"').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-const manager = catalog.filter(r => r.category === 'manager'); assert.equal(manager.length, 68);
+const manager = catalog.filter(r => r.category === 'manager'); assert.equal(manager.length, 74);
 const resourceName = r => r.id.replaceAll('-', '_');
 for (const [dir, lang] of [['values', 'english'], ['values-ja', 'japanese']]) {
   output(`manager/app/src/main/res/${dir}/strings.xml`, `<?xml version="1.0" encoding="utf-8"?>
