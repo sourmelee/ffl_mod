@@ -58,6 +58,12 @@ public final class FileTable {
      */
     public String newStem(String path) {
         String n = path.substring(path.lastIndexOf('/') + 1).toLowerCase(java.util.Locale.ROOT);
+        if (n.endsWith(".dat")) {
+            String s = n.substring(0, n.length() - 4);
+            if (s.equals("fflmod_names") || s.matches("mpk[0-9]{1,2}_[0-9]{1,3}")
+                    || s.matches("efcimg[0-9]{1,3}_[0-9]{1,5}_[0-9]{1,3}")) return s;
+            if (s.startsWith("fldchr") || s.startsWith("mc")) n = s + ".png";
+        }
         java.util.regex.Matcher m = NEW.matcher(n.endsWith(".png") ? n.substring(0, n.length() - 4) : "");
         if (!m.matches()) return null;
         int id = Integer.parseInt(m.group(2)), look = Integer.parseInt(m.group(3));
@@ -67,6 +73,9 @@ public final class FileTable {
     }
     /** How the game cuts up a picture from newStem */
     public Info newInfo(String stem) {
+        if (stem.equals("fflmod_names") || stem.startsWith("mpk"))
+            return new Info('d', 0, 0, 0, 0, 0);
+        if (stem.startsWith("efcimg")) return new Info('i', 1, 0, 0, 0, 0);
         Info first = files.get(stem.substring(0, stem.indexOf('_')) + "_0");
         return first != null || stem.startsWith("mc") ? first : files.get(WALKER);
     }

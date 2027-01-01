@@ -4,7 +4,9 @@ param(
     [Parameter(Mandatory=$true)][string]$KotlinHome,
     [Parameter(Mandatory=$true)][string]$ApkSigJar,
     [string]$BuildTools = '36.1.0',
-    [string]$Platform = 'android-36.1'
+    [string]$Platform = 'android-36.1',
+    [string]$PatchDir,
+    [string]$OutputRoot
 )
 # Offline fallback when Gradle's daemon/dependency downloads are unavailable.
 # Uses the installed SDK and Kotlin compiler; normal CI remains Gradle 8.7.
@@ -12,6 +14,10 @@ $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
 $work = Join-Path $project 'out/manager-local'
 $dist = Join-Path $project 'out/dist'
+if ($OutputRoot) {
+    $dist = $OutputRoot
+    $work = Join-Path $dist 'build'
+}
 $bt = Join-Path $Sdk "build-tools/$BuildTools"
 $androidJar = Join-Path $Sdk "platforms/$Platform/android.jar"
 $main = Join-Path $project 'manager/app/src/main'
@@ -49,6 +55,13 @@ Copy-Item -LiteralPath (Join-Path $work 'resources.apk') -Destination $unsigned 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $archive = [System.IO.Compression.ZipFile]::Open($unsigned, [System.IO.Compression.ZipArchiveMode]::Update)
 try {
+    if ($PatchDir) {
+        foreach ($name in @('libfflmod.so', 'files.json', 'fflmod.dex')) {
+            $entry = "assets/patch/$name"
+            if ($archive.GetEntry($entry)) { throw "Duplicate patch asset $entry" }
+            [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,(Join-Path $PatchDir $name),$entry,[System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
+        }
+    }
     foreach ($file in (Get-ChildItem -LiteralPath $dex -Filter '*.dex' -File)) {
         [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,$file.FullName,$file.Name,[System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
     }
@@ -56,6 +69,9 @@ try {
 $aligned = Join-Path $work 'aligned.apk'
 Invoke-Build (Join-Path $bt 'zipalign.exe') @('-f','4',$unsigned,$aligned)
 $key = Join-Path $work 'debug.keystore'
+if ($OutputRoot -and (Test-Path -LiteralPath (Join-Path $project 'out/manager-local/debug.keystore'))) {
+    $key = Join-Path $project 'out/manager-local/debug.keystore'
+}
 if (!(Test-Path -LiteralPath $key)) {
     Invoke-Build (Join-Path $Jdk 'bin/keytool.exe') @('-genkeypair','-keystore',$key,'-storepass','android','-keypass','android','-alias','androiddebugkey','-dname','CN=Android Debug,O=Android,C=US','-keyalg','RSA','-validity','3650')
 }

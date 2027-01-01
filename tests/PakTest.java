@@ -77,6 +77,20 @@ public class PakTest {
         check(codes.equals(Arrays.asList("size", "type", "type", "type", "twice", "broken")), "problems " + s.problems);
         check(s.files.size() == 1, "bad files are left out");
 
+        File game = zip(dir, "patch.zip", "game.json", "{\"format\":\"ffgame/1\"}".getBytes(),
+                        "changes/boot_data.dat", "partial".getBytes());
+        try {
+            PakBuilder.scan(game, t);
+            throw new AssertionError("FFGame delta accepted as a full file");
+        } catch (IOException expected) {
+            check(expected.getMessage().contains("reconstruction"), "explain the delta");
+        }
+        File snapshot = zip(dir, "copy.zip", "mpk0_7.dat", new byte[]{1},
+                "fflmod_names.dat", new byte[]{2,0}, "fldchr1555_0.dat", "INM".getBytes(),
+                "efcimg2_1001_0.dat", "ICP".getBytes());
+        s = PakBuilder.scan(snapshot, t);
+        check(s.files.size() == 4 && s.problems.isEmpty() && s.unknown.isEmpty(), "FFArchitect files");
+
         File out = new File(dir, "merged.pak");
         List<PakBuilder.Source> src = Arrays.asList(new PakBuilder.Source(one, stem -> stem.equals("snd0_1") ? new int[] { 100, 900 } : null), new PakBuilder.Source(two, null));
         check(PakBuilder.build(src, t, 0x5, out, null) == 7, "count");

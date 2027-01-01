@@ -108,7 +108,18 @@ object Mods {
 
     // ---- adding a pack ----
 
-    class Candidate(val pack: Pack, val file: File, val scan: PakBuilder.Scan, val replaces: Boolean)
+    class Candidate(val pack: Pack, val file: File, val scan: PakBuilder.Scan, val replaces: Boolean,
+                    val switches: Int?)
+
+    // Export exactly what Apply would send, without touching its cache, the game or saves.
+    fun snapshot(ctx: Context, id: String?): File {
+        val selected = packs(ctx).filter { if (id == null) it.enabled else it.id == id }
+        if (id != null && selected.isEmpty()) throw IOException("The selected pack has been removed")
+        val out = File(ctx.cacheDir, (id ?: "enabled-packs") + ".pak")
+        val src = selected.asReversed().map { p -> PakBuilder.Source(zip(ctx, p.id)) { p.loops[it] } }
+        PakBuilder.build(src, table(ctx), off(ctx), out) { Obb.open(Game.apkFiles(ctx.packageManager)) }
+        return out
+    }
 
     fun read(ctx: Context, uri: Uri): Candidate {
         val shown = ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
@@ -140,10 +151,19 @@ object Mods {
         val name = str("name", 80).ifEmpty { shown.substringBeforeLast('.').take(80) }
         val id = str("id", 60).ifEmpty { name }.lowercase(Locale.ROOT).map { if (it in 'a'..'z' || it in '0'..'9') it else '-' }
             .joinToString("").trim('-').ifEmpty { "pack-" + Integer.toHexString(name.hashCode()) }
+        val mask = if (j.has("fflmodOff")) j.getInt("fflmodOff") else null
+        if (mask != null && mask !in 0..4095) throw IOException("Unknown FFLmod switches")
+        if (j.optBoolean("ffarchitect") && (scan.problems.isNotEmpty() || scan.unknown.isNotEmpty()))
+            throw IOException("Incomplete FFArchitect pack. Check " +
+                (scan.problems.firstOrNull()?.path ?: scan.unknown.first()))
+        // Binary indexes can add maps without JSON definitions. Back up on removal or replacement.
+        val indexes = scan.files.keys.filter { it.startsWith("mpkh") }.map {
+            "map:index:$id:$it:" + ZipFile(tmp).use { z -> z.getEntry(scan.files[it]).crc }
+        }
         val pack = Pack(id, name, str("author", 80), str("version", 40), str("description", 500), scan.images, scan.sounds, scan.data,
-            scan.files.keys.toList() + scan.maps.flatMap { it.keys() }, Pack.loops(j.optJSONObject("loops")), true,
+            scan.files.keys.toList() + scan.maps.flatMap { it.keys() } + indexes, Pack.loops(j.optJSONObject("loops")), true,
             scan.maps.count { it.isNew }, scan.maps.count { !it.isNew })
-        return Candidate(pack, tmp, scan, packs(ctx).any { it.id == id })
+        return Candidate(pack, tmp, scan, packs(ctx).any { it.id == id }, mask)
     }
 
     fun add(ctx: Context, c: Candidate) {

@@ -52,6 +52,8 @@ Challenge dungeons can only be tried with guests before you clear the chapter th
 Press **Apply** when you are done. [Mod packs and switches](docs/MOD_PACKS.md) explains both, and how to make a pack.
 Packs can also add [new maps and characters](docs/NEW_MAPS.md).
 
+Local test builds also support [FFArchitect exchange](docs/MOD_PACKS.md#ffarchitect-exchange). Export one pack or the enabled list as a private snapshot, edit it in FFArchitect and add the returned ZIP.
+
 ## Going back to the original
 
 Uninstall the modded game and reinstall the original from Google Play. Modded saves do not work in the original;

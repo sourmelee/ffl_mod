@@ -104,6 +104,7 @@ class ModsActivity : Activity() {
         text(getString(R.string.mods_packs), 20f, true)
         text(getString(if (packs.isEmpty()) R.string.mods_packs_none else R.string.mods_packs_text), 14f)
         button(R.string.mods_add) { pick() }
+        button(R.string.mods_snapshot) { snapshot(null) }
         val covered = Mods.covered(packs)
         packs.forEachIndexed { i, p ->
             val about = listOf(p.author, p.version).filter { it.isNotEmpty() }.joinToString(", ")
@@ -122,6 +123,7 @@ class ModsActivity : Activity() {
                     .setPositiveButton(R.string.mods_remove) { _, _ -> Mods.remove(this, p.id); rebuild() }
                     .setNegativeButton(android.R.string.cancel, null).show()
             }
+            button(R.string.mods_export_one) { snapshot(p.id) }
         }
 
         text(getString(R.string.mods_features), 20f, true, pad * 2)
@@ -178,7 +180,7 @@ class ModsActivity : Activity() {
         if (request == EXPORT) saveToExport?.let { s ->
             work {
                 (contentResolver.openOutputStream(uri) ?: throw java.io.IOException("cannot write")).use { o -> s.inputStream().use { it.copyTo(o) } };
-                { say(getString(R.string.mods_save_exported)) }
+                { say(getString(if (s.extension == "pak") R.string.mods_exported else R.string.mods_save_exported)) }
             }
         }
     }
@@ -206,7 +208,20 @@ class ModsActivity : Activity() {
         if (c.scan.unknown.isNotEmpty())
             lines += "\n" + getString(R.string.mods_unknown, c.scan.unknown.size, c.scan.unknown.take(5).joinToString(", ") { it.substringAfterLast('/') })
         val b = AlertDialog.Builder(this).setTitle(p.name)
-        if (p.names.isEmpty()) {
+        if (c.switches != null) {
+            val disabled = Feature.values().filter { it.mask and c.switches != 0 }
+            lines += getString(R.string.mods_restore, disabled.joinToString(", ") { getString(it.title) }.ifEmpty { "—" })
+            b.setNeutralButton(R.string.mods_restore_button) { _, _ ->
+                work {
+                    if (p.names.isNotEmpty()) Mods.add(this, c)
+                    Mods.setOff(this, c.switches);
+                    { showStatus() }
+                }
+            }
+        }
+        if (p.names.isEmpty() && c.switches != null) {
+            b.setMessage(lines.joinToString("\n")).setNegativeButton(android.R.string.cancel, null)
+        } else if (p.names.isEmpty()) {
             b.setMessage(getString(R.string.mods_nothing) + "\n" + lines.drop(1).joinToString("\n")).setPositiveButton(android.R.string.ok, null)
         } else {
             b.setMessage(lines.joinToString("\n")).setNegativeButton(android.R.string.cancel, null)
@@ -218,6 +233,14 @@ class ModsActivity : Activity() {
     }
 
     // ---- saves ----
+
+    private fun snapshot(id: String?) {
+        AlertDialog.Builder(this).setMessage(R.string.mods_snapshot_info)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                work { val file = Mods.snapshot(this, id); { export(file) } }
+            }.show()
+    }
 
     private fun export(s: File) {
         saveToExport = s

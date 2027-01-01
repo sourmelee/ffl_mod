@@ -110,6 +110,28 @@ Everything is on at first. Controller support and bug fixes always stay on.
 \* Changes how your save is used. The manager keeps a copy of the save before it applies such a change (the last five). Store one as a file
 under **Save copies**, then use **Import save** on the first screen to go back to it.
 
+## FFArchitect exchange
+
+**Export this pack to FFArchitect** compiles one pack using its current library contents, even if it is disabled. **Export enabled packs to FFArchitect** uses the pending order and switches, exactly as Apply would. Neither button changes the game. A selected pack that needs a map from another pack must be exported together with its dependency. A snapshot of an empty list contains only switches.
+
+Move the private `.pak` to a computer and choose **Tools → FFLmod → Import Android snapshot** in FFArchitect. Use a clean Android 1.2.0 extraction. Edit and choose **Export Android pack**. Add the returned ZIP and disable any original packs it includes before applying. Avoid combining a compiled map snapshot with other map packs in the same chapter. Keep source ZIPs for editing their original Tiled and JSON files.
+
+**With switches** restores the twelve built-in settings listed in the import dialog. The ordinary add action keeps your current settings. The native implementations stay in FFLmod. A binary map index can add or remove a map without a JSON definition, so its replacement or removal can trigger a save backup. Always keep an exported save. Neither ZIP nor snapshot includes the player's saves.
+
+FFArchitect uses the existing version 1 FFLP file on the way out and a ZIP on the way back. The optional integer `fflmodOff` in pack.json uses bits 0 through 11. The flag `ffarchitect` requests rejection if files would be skipped. The manager recognizes compiled extra map banks, names, character textures, effect textures and INM wrappers. FFGame patch archives require reconstruction and are refused as packs. Keep snapshots and returned ZIPs private because they can contain original game assets.
+
+The optional desktop helper takes ZIPs in highest priority first order. From the fork root, with JDK 17+ and a new build folder, run these shell commands.
+
+```sh
+core=manager/app/src/main/java/io/github/fflmod/fflmod/core
+mkdir -p out/architect
+javac --release 17 -encoding UTF-8 -d out/architect "$core/FileTable.java" "$core/PakBuilder.java" "$core/Content.java" "$core/Json.java" "$core/Obb.java" tools/ArchitectPack.java
+jar --create --file out/ArchitectPack.jar --main-class ArchitectPack -C out/architect . -C manager/app/src/main/assets gamefiles.txt
+java -jar out/ArchitectPack.jar new.pak main.obb first.zip second.zip
+```
+
+For replacements without JSON maps, `-` can stand in for the OBB. On Windows the offline manager build script accepts `-PatchDir` for the matching en3 patch files and `-OutputRoot` for a separate local test build.
+
 ## For developers
 
 The manager merges the packs into one file and the game fetches it.

@@ -66,6 +66,8 @@ public final class PakBuilder {
                     continue;
                 }
                 String low = base.toLowerCase(java.util.Locale.ROOT);
+                if (low.equals("game.json") && text(z, e).contains("\"ffgame/"))
+                    throw new IOException("FFGame patches need reconstruction. Export an Android pack from FFArchitect.");
                 if (low.endsWith(".json") || low.endsWith(".tmj")) { texts.put(path, e); continue; }
                 if (low.endsWith(".tsx") || low.endsWith(".tsj")) { s.unknown.add(path); continue; }   // Tiled's notes about a tileset
                 String stem = table.stemOf(path);
@@ -156,7 +158,7 @@ public final class PakBuilder {
                 boolean drawn = w == info.drawnW && ht == info.drawnH && pow2(w) == info.w && pow2(ht) == info.h;
                 return stored || drawn ? null : new Problem("size", path, info.w, info.h, w, ht);
             }
-            boolean same = info.kind == 'p' ? false : starts(h, "ICP") || starts(h, "INP");
+            boolean same = info.kind != 'p' && (starts(h, "ICP") || starts(h, "INP") || starts(h, "INM"));
             return same ? null : new Problem("type", path);
         }
         if (info.sound()) return ogg(h) || starts(h, "mtxs") || starts(h, "RIFF") ? null : new Problem("type", path);
